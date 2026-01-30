@@ -1,0 +1,114 @@
+{
+  "name": "@basepurpose/rxdb-sqlite",
+  "version": "0.1.0",
+  "description": "A free, open-source, cross-platform SQLite storage adapter for RxDB",
+  "author": "basepurpose",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/basepurpose/rxdb-sqlite.git"
+  },
+  "homepage": "https://github.com/basepurpose/rxdb-sqlite#readme",
+  "bugs": {
+    "url": "https://github.com/basepurpose/rxdb-sqlite/issues"
+  },
+  "keywords": [
+    "rxdb",
+    "sqlite",
+    "database",
+    "local-first",
+    "offline-first",
+    "indexeddb",
+    "capacitor",
+    "tauri",
+    "wasm",
+    "webassembly"
+  ],
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js",
+      "types": "./dist/types/index.d.ts"
+    },
+    "./browser": {
+      "import": "./dist/esm/adapters/browser/index.js",
+      "require": "./dist/cjs/adapters/browser/index.js",
+      "types": "./dist/types/adapters/browser/index.d.ts"
+    },
+    "./capacitor": {
+      "import": "./dist/esm/adapters/capacitor/index.js",
+      "require": "./dist/cjs/adapters/capacitor/index.js",
+      "types": "./dist/types/adapters/capacitor/index.d.ts"
+    },
+    "./tauri": {
+      "import": "./dist/esm/adapters/tauri/index.js",
+      "require": "./dist/cjs/adapters/tauri/index.js",
+      "types": "./dist/types/adapters/tauri/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "bun run build:esm && bun run build:cjs && bun run build:types",
+    "build:esm": "tsc -p tsconfig.esm.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:types": "tsc -p tsconfig.types.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "lint": "eslint src tests --ext .ts,.tsx",
+    "lint:fix": "eslint src tests --ext .ts,.tsx --fix",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "clean": "rimraf dist",
+    "prepublishOnly": "bun run clean && bun run build && bun run test"
+  },
+  "peerDependencies": {
+    "rxdb": ">=15.0.0",
+    "rxjs": ">=7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@capacitor-community/sqlite": {
+      "optional": true
+    },
+    "@tauri-apps/plugin-sql": {
+      "optional": true
+    },
+    "@sqlite.org/sqlite-wasm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@capacitor-community/sqlite": "^6.0.0",
+    "@sqlite.org/sqlite-wasm": "^3.51.0-build1",
+    "@tauri-apps/plugin-sql": "^2.0.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^20.0.0",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "@vitest/coverage-v8": "^1.0.0",
+    "better-sqlite3": "^12.6.2",
+    "eslint": "^8.57.0",
+    "eslint-config-prettier": "^9.0.0",
+    "prettier": "^3.0.0",
+    "rimraf": "^5.0.0",
+    "rxdb": "^15.0.0",
+    "rxjs": "^7.8.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "bun": ">=1.0.0"
+  },
+  "packageManager": "bun@1.1.0"
+}
