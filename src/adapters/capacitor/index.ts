@@ -2,6 +2,11 @@
  * Capacitor SQLite Adapter
  *
  * Uses @capacitor-community/sqlite for native iOS and Android SQLite access.
+ *
+ * LIMITATIONS:
+ * - REGEXP function is NOT available (Capacitor SQLite doesn't support custom functions)
+ * - Complex regex patterns will fall back to LIKE which may not match all patterns
+ * - For regex queries, consider using simpler patterns or application-level filtering
  */
 
 import type {

@@ -64,8 +64,61 @@ export class BrowserSQLiteAdapter extends BaseSQLiteAdapter {
     // Apply PRAGMA settings
     await this._applyPragmaSettings(options?.pragma);
 
+    // Register REGEXP function for regex support
+    this._registerRegexpFunction();
+
     this._isOpen = true;
     this.debug('Database opened successfully');
+  }
+
+  /**
+   * Register REGEXP function for regex pattern matching in SQL
+   * Uses sqlite-wasm's createFunction API
+   */
+  private _registerRegexpFunction(): void {
+    if (!this._db || !this._sqlite3) return;
+
+    try {
+      // sqlite-wasm uses capi for creating functions
+      const capi = this._sqlite3.capi;
+      const wasm = this._sqlite3.wasm;
+
+      if (capi && wasm && capi.sqlite3_create_function_v2) {
+        capi.sqlite3_create_function_v2(
+          this._db.pointer,
+          'REGEXP',
+          2, // number of arguments
+          capi.SQLITE_UTF8 | capi.SQLITE_DETERMINISTIC,
+          0, // pApp
+          (context: number, _argc: number, argv: number) => {
+            try {
+              const pattern = capi.sqlite3_value_text(wasm.peekPtr(argv));
+              const value = capi.sqlite3_value_text(wasm.peekPtr(argv + wasm.ptrSizeof));
+
+              if (value === null || pattern === null) {
+                capi.sqlite3_result_int(context, 0);
+                return;
+              }
+
+              const regex = new RegExp(pattern);
+              capi.sqlite3_result_int(context, regex.test(value) ? 1 : 0);
+            } catch {
+              capi.sqlite3_result_int(context, 0);
+            }
+          },
+          0, // xStep
+          0, // xFinal
+          0  // xDestroy
+        );
+        this.debug('REGEXP function registered via capi');
+      } else {
+        // Fallback: Try using the oo1 API if available
+        this.debug('REGEXP function registration not available - regex queries will use LIKE fallback');
+      }
+    } catch (err) {
+      // Non-fatal - regex queries will fall back to LIKE
+      this.debug('Could not register REGEXP function:', err);
+    }
   }
 
   private async _applyPragmaSettings(pragma?: SQLiteStorageOptions['pragma']): Promise<void> {

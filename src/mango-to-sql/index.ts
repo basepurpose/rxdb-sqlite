@@ -145,7 +145,10 @@ function translateLogicalOperator(
   switch (operator) {
     case '$and': {
       if (!Array.isArray(value)) {
-        throw new Error('$and requires an array');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] $and operator requires an array of conditions, but received ${typeof value}. ` +
+          `Example: { $and: [{ field1: "value1" }, { field2: "value2" }] }`
+        );
       }
       const conditions = value.map((v) =>
         translateSelector(v as Record<string, unknown>, params, options)
@@ -155,7 +158,10 @@ function translateLogicalOperator(
 
     case '$or': {
       if (!Array.isArray(value)) {
-        throw new Error('$or requires an array');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] $or operator requires an array of conditions, but received ${typeof value}. ` +
+          `Example: { $or: [{ field1: "value1" }, { field2: "value2" }] }`
+        );
       }
       const conditions = value.map((v) =>
         translateSelector(v as Record<string, unknown>, params, options)
@@ -174,7 +180,10 @@ function translateLogicalOperator(
 
     case '$nor': {
       if (!Array.isArray(value)) {
-        throw new Error('$nor requires an array');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] $nor operator requires an array of conditions, but received ${typeof value}. ` +
+          `Example: { $nor: [{ field1: "value1" }, { field2: "value2" }] }`
+        );
       }
       const conditions = value.map((v) =>
         translateSelector(v as Record<string, unknown>, params, options)
@@ -185,7 +194,10 @@ function translateLogicalOperator(
     }
 
     default:
-      throw new Error(`Unknown logical operator: ${operator}`);
+      throw new Error(
+        `[MANGO_QUERY_ERROR] Unknown logical operator: "${operator}". ` +
+        `Supported logical operators: $and, $or, $not, $nor`
+      );
   }
 }
 
@@ -347,7 +359,10 @@ function translateComparisonOperator(
 
     case '$in': {
       if (!Array.isArray(value)) {
-        throw new Error('$in requires an array');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] $in operator requires an array of values, but received ${typeof value}. ` +
+          `Example: { field: { $in: ["value1", "value2"] } }`
+        );
       }
       if (value.length === 0) {
         return '0 = 1'; // Empty $in matches nothing
@@ -359,7 +374,10 @@ function translateComparisonOperator(
 
     case '$nin': {
       if (!Array.isArray(value)) {
-        throw new Error('$nin requires an array');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] $nin operator requires an array of values, but received ${typeof value}. ` +
+          `Example: { field: { $nin: ["value1", "value2"] } }`
+        );
       }
       if (value.length === 0) {
         return '1 = 1'; // Empty $nin matches everything
@@ -377,7 +395,11 @@ function translateComparisonOperator(
     case '$type': {
       const sqlTypes = TYPE_MAPPINGS[value as string];
       if (!sqlTypes) {
-        throw new Error(`Unknown $type value: ${value}`);
+        const supportedTypes = Object.keys(TYPE_MAPPINGS).join(', ');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] Unknown $type value: "${value}". ` +
+          `Supported types: ${supportedTypes}`
+        );
       }
       // json_type returns: null, true, false, integer, real, text, array, object
       const typeField = sqlField.replace('json_extract', 'json_type');
@@ -402,7 +424,10 @@ function translateComparisonOperator(
     case '$all': {
       // Array must contain all values
       if (!Array.isArray(value)) {
-        throw new Error('$all requires an array');
+        throw new Error(
+          `[MANGO_QUERY_ERROR] $all operator requires an array of values, but received ${typeof value}. ` +
+          `Example: { arrayField: { $all: ["value1", "value2"] } }`
+        );
       }
       if (value.length === 0) {
         return '1 = 1';
@@ -418,7 +443,10 @@ function translateComparisonOperator(
     }
 
     default:
-      throw new Error(`Unknown comparison operator: ${operator}`);
+      throw new Error(
+        `[MANGO_QUERY_ERROR] Unknown comparison operator: "${operator}". ` +
+        `Supported comparison operators: $eq, $ne, $gt, $gte, $lt, $lte, $in, $nin, $exists, $type, $size, $elemMatch, $all, $regex`
+      );
   }
 }
 

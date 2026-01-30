@@ -31,12 +31,14 @@ This project provides a **free, MIT-licensed** SQLite storage that is:
 
 | Platform | Status | SQLite Implementation |
 |----------|--------|----------------------|
-| Browser | Working | @sqlite.org/sqlite-wasm + OPFS |
-| Capacitor (iOS) | Working | @capacitor-community/sqlite |
-| Capacitor (Android) | Working | @capacitor-community/sqlite |
-| Tauri (Windows) | Working | @tauri-apps/plugin-sql |
-| Tauri (macOS) | Working | @tauri-apps/plugin-sql |
-| Tauri (Linux) | Working | @tauri-apps/plugin-sql |
+| Browser | ✅ Working | @sqlite.org/sqlite-wasm + OPFS |
+| Node.js | ✅ Working | better-sqlite3 |
+| Bun | ✅ Working | bun:sqlite (native) |
+| Capacitor (iOS) | ✅ Working | @capacitor-community/sqlite |
+| Capacitor (Android) | ✅ Working | @capacitor-community/sqlite |
+| Tauri (Windows) | ✅ Working | @tauri-apps/plugin-sql |
+| Tauri (macOS) | ✅ Working | @tauri-apps/plugin-sql |
+| Tauri (Linux) | ✅ Working | @tauri-apps/plugin-sql |
 
 ## Installation
 
@@ -46,7 +48,14 @@ npm install @basepurpose/rxdb-sqlite
 
 ### Platform-Specific Setup
 
-**Browser** - No additional dependencies needed.
+**Browser** - No additional dependencies needed (WASM bundled).
+
+**Node.js**:
+```bash
+npm install better-sqlite3
+```
+
+**Bun** - No additional dependencies needed (native SQLite support).
 
 **Capacitor**:
 ```bash
@@ -128,6 +137,43 @@ const db = await createRxDatabase({
 });
 ```
 
+### Node.js
+
+```typescript
+import { createRxDatabase } from 'rxdb';
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/node';
+
+const db = await createRxDatabase({
+  name: 'mydb',
+  storage: getRxStorageSQLiteCommunity({
+    // Optional: Custom database path
+    node: {
+      path: './data',
+      // Or use in-memory database
+      inMemory: false
+    }
+  })
+});
+```
+
+### Bun
+
+```typescript
+import { createRxDatabase } from 'rxdb';
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/bun';
+
+const db = await createRxDatabase({
+  name: 'mydb',
+  storage: getRxStorageSQLiteCommunity({
+    // Optional: Custom database path
+    bun: {
+      path: './data',
+      inMemory: false
+    }
+  })
+});
+```
+
 ## Features
 
 ### Full Mango Query Support
@@ -166,6 +212,56 @@ Changes in one tab automatically sync to other tabs via BroadcastChannel.
 ### Offline-First
 
 All data is stored locally. Works completely offline with optional sync to your backend.
+
+### Attachments
+
+Store binary data (images, files) alongside documents:
+
+```typescript
+const collection = await db.addCollections({
+  posts: {
+    schema: {
+      version: 0,
+      primaryKey: 'id',
+      type: 'object',
+      properties: {
+        id: { type: 'string', maxLength: 100 },
+        title: { type: 'string' }
+      },
+      required: ['id', 'title'],
+      attachments: {} // Enable attachments
+    }
+  }
+});
+
+// Add an attachment
+const doc = await db.posts.findOne('post-1').exec();
+await doc.putAttachment({
+  id: 'image.jpg',
+  data: imageBase64String,
+  type: 'image/jpeg'
+});
+
+// Get attachment
+const attachment = doc.getAttachment('image.jpg');
+const data = await attachment.getData();
+```
+
+### Replication
+
+Works with all RxDB replication plugins:
+
+```typescript
+import { replicateCouchDB } from 'rxdb/plugins/replication-couchdb';
+
+const replication = replicateCouchDB({
+  collection: db.users,
+  url: 'https://your-couchdb.example.com/users',
+  live: true,
+  pull: {},
+  push: {}
+});
+```
 
 ### Works with RxDB Plugins
 
@@ -221,7 +317,145 @@ If these headers aren't possible, the storage will fall back to a slightly slowe
 
 ## API Reference
 
-See [PLAN.md](./PLAN.md#api-reference) for full API documentation.
+### Main Export
+
+```typescript
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite';
+```
+
+#### `getRxStorageSQLiteCommunity(options?)`
+
+Creates an RxStorage instance for SQLite. The platform is auto-detected.
+
+**Options:**
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `debug` | `boolean` | Enable debug logging (default: `false`) |
+| `adapter` | `SQLiteAdapterFactory` | Custom adapter factory |
+| `pragma` | `SQLitePragmaSettings` | SQLite PRAGMA settings |
+| `browser` | `BrowserAdapterOptions` | Browser-specific options |
+| `capacitor` | `CapacitorAdapterOptions` | Capacitor-specific options |
+| `tauri` | `TauriAdapterOptions` | Tauri-specific options |
+| `node` | `NodeAdapterOptions` | Node.js-specific options |
+| `bun` | `BunAdapterOptions` | Bun-specific options |
+
+### Platform-Specific Exports
+
+```typescript
+// Browser (WASM + OPFS)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/browser';
+
+// Capacitor (iOS/Android)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/capacitor';
+
+// Tauri (Desktop)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/tauri';
+
+// Node.js (better-sqlite3)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/node';
+
+// Bun (native sqlite)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/bun';
+```
+
+### Utility Functions
+
+```typescript
+import {
+  closeAllSQLiteConnections,
+  isDatabaseOpen,
+  translateMangoToSQL,
+  buildSelectQuery,
+  buildCountQuery,
+} from '@basepurpose/rxdb-sqlite';
+```
+
+#### `closeAllSQLiteConnections()`
+
+Manually closes all open database connections. Useful for testing or clean shutdown.
+
+```typescript
+await closeAllSQLiteConnections();
+```
+
+#### `isDatabaseOpen(databaseName)`
+
+Check if a database is currently open.
+
+```typescript
+if (isDatabaseOpen('mydb')) {
+  console.log('Database is open');
+}
+```
+
+#### `translateMangoToSQL(selector, options)`
+
+Translate a Mango query selector to SQL. Useful for debugging queries.
+
+```typescript
+const result = translateMangoToSQL(
+  { status: 'active', age: { $gte: 18 } },
+  { sort: [{ name: 'asc' }], limit: 10 }
+);
+// result.whereClause: "json_extract(data, '$.status') = ? AND json_extract(data, '$.age') >= ?"
+// result.params: ['active', 18]
+```
+
+### SQLite PRAGMA Settings
+
+Control SQLite behavior with PRAGMA settings:
+
+```typescript
+getRxStorageSQLiteCommunity({
+  pragma: {
+    journal_mode: 'WAL',      // 'DELETE' | 'TRUNCATE' | 'PERSIST' | 'MEMORY' | 'WAL' | 'OFF'
+    synchronous: 'NORMAL',    // 'OFF' | 'NORMAL' | 'FULL' | 'EXTRA'
+    cache_size: -64000,       // Negative = KB, Positive = pages (-64000 = 64MB)
+    temp_store: 'MEMORY',     // 'DEFAULT' | 'FILE' | 'MEMORY'
+    foreign_keys: true        // Enable foreign key constraints
+  }
+});
+```
+
+### Supported Query Operators
+
+The storage supports all standard Mango query operators:
+
+**Comparison:**
+- `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`
+- `$in`, `$nin`
+- `$exists`, `$type`
+
+**Logical:**
+- `$and`, `$or`, `$not`, `$nor`
+
+**Array:**
+- `$elemMatch`, `$size`, `$all`
+
+**String:**
+- `$regex` (with `$options` for flags)
+
+### Error Handling
+
+The storage provides detailed error messages with context:
+
+```typescript
+try {
+  await instance.bulkWrite([...]);
+} catch (error) {
+  // Error format: [ERROR_CODE] Message [context]
+  // Example: [SQLITE_STORAGE_CLOSED] Cannot perform bulkWrite on closed storage instance [database="mydb", collection="users"]
+  console.error(error.message);
+}
+```
+
+**Error Codes:**
+- `SQLITE_STORAGE_CLOSED` - Operation on closed instance
+- `SQLITE_ATTACHMENT_NOT_FOUND` - Attachment doesn't exist
+- `SQLITE_DIGEST_MISMATCH` - Attachment digest verification failed
+- `SQLITE_INVALID_DOCUMENT_ID` - Invalid document ID
+- `MANGO_QUERY_ERROR` - Invalid query operator or syntax
 
 ## Examples
 
@@ -260,6 +494,11 @@ bun run build
 - [x] Browser adapter (WASM + OPFS)
 - [x] Capacitor adapter
 - [x] Tauri adapter
+- [x] Node.js adapter (better-sqlite3)
+- [x] Bun adapter (native)
+- [x] Attachment support
+- [x] Full Mango query support
+- [x] Comprehensive test suite (343+ tests)
 - [ ] React Native adapter
 - [ ] Electron adapter
 - [ ] Full-text search support

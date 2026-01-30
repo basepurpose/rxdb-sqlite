@@ -94,7 +94,7 @@ describe('Attachment Tests', () => {
 
       await expect(
         ctx.instance.getAttachmentData('no-attach', 'missing.txt', 'md5-none')
-      ).rejects.toThrow('Attachment not found');
+      ).rejects.toThrow('SQLITE_ATTACHMENT_NOT_FOUND');
     });
 
     test('getAttachmentData throws for wrong digest', async () => {
@@ -110,7 +110,7 @@ describe('Attachment Tests', () => {
 
       await expect(
         ctx.instance.getAttachmentData('wrong-digest', 'file.txt', 'md5-wrong')
-      ).rejects.toThrow('Attachment digest mismatch');
+      ).rejects.toThrow('SQLITE_DIGEST_MISMATCH');
     });
   });
 
@@ -292,6 +292,311 @@ describe('Attachment Tests', () => {
       // Table should be gone
       const tables = ctx.adapter.getTableNames();
       expect(tables).not.toContain('test-collection_attachments');
+    });
+  });
+
+  // ============================================
+  // BulkWrite Attachment Integration Tests
+  // ============================================
+
+  describe('BulkWrite Attachment Integration', () => {
+    test('writes new attachment via bulkWrite', async () => {
+      const doc = generateTestDoc({ id: 'bulkwrite-attach' });
+      const docData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'file.txt': {
+            digest: 'md5-bulkwrite',
+            length: 11,
+            type: 'text/plain',
+            data: 'SGVsbG8gV29ybGQ=', // "Hello World" in base64
+          },
+        },
+      };
+
+      const result = await ctx.instance.bulkWrite(
+        [{ document: docData as any }],
+        'test'
+      );
+
+      assertNoErrors(result);
+
+      // Verify attachment was written
+      const attachmentData = await ctx.instance.getAttachmentData(
+        'bulkwrite-attach',
+        'file.txt',
+        'md5-bulkwrite'
+      );
+
+      expect(attachmentData).toBe('SGVsbG8gV29ybGQ=');
+    });
+
+    test('writes multiple attachments via bulkWrite', async () => {
+      const doc = generateTestDoc({ id: 'multi-bulk-attach' });
+      const docData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'file1.txt': {
+            digest: 'md5-file1',
+            length: 5,
+            type: 'text/plain',
+            data: 'ZmlsZTE=',
+          },
+          'file2.txt': {
+            digest: 'md5-file2',
+            length: 5,
+            type: 'text/plain',
+            data: 'ZmlsZTI=',
+          },
+          'image.png': {
+            digest: 'md5-image',
+            length: 8,
+            type: 'image/png',
+            data: 'aW1hZ2VkYXRh',
+          },
+        },
+      };
+
+      const result = await ctx.instance.bulkWrite(
+        [{ document: docData as any }],
+        'test'
+      );
+
+      assertNoErrors(result);
+
+      // Verify all attachments were written
+      const data1 = await ctx.instance.getAttachmentData('multi-bulk-attach', 'file1.txt', 'md5-file1');
+      const data2 = await ctx.instance.getAttachmentData('multi-bulk-attach', 'file2.txt', 'md5-file2');
+      const data3 = await ctx.instance.getAttachmentData('multi-bulk-attach', 'image.png', 'md5-image');
+
+      expect(data1).toBe('ZmlsZTE=');
+      expect(data2).toBe('ZmlsZTI=');
+      expect(data3).toBe('aW1hZ2VkYXRh');
+    });
+
+    test('updates attachment via bulkWrite', async () => {
+      // Insert document with attachment
+      const doc = generateTestDoc({ id: 'update-bulk-attach' });
+      const initialDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'file.txt': {
+            digest: 'md5-v1',
+            length: 7,
+            type: 'text/plain',
+            data: 'b3JpZ2luYWw=', // "original"
+          },
+        },
+      };
+
+      const insertResult = await ctx.instance.bulkWrite(
+        [{ document: initialDocData as any }],
+        'test'
+      );
+      assertNoErrors(insertResult);
+
+      // Get the inserted document to use as previous
+      const docs = await ctx.instance.findDocumentsById(['update-bulk-attach'], false);
+      const previousDoc = docs[0];
+
+      // Update with new attachment data
+      const updatedDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'file.txt': {
+            digest: 'md5-v2',
+            length: 7,
+            type: 'text/plain',
+            data: 'dXBkYXRlZA==', // "updated"
+          },
+        },
+      };
+
+      const updateResult = await ctx.instance.bulkWrite(
+        [{ document: updatedDocData as any, previous: previousDoc }],
+        'test'
+      );
+      assertNoErrors(updateResult);
+
+      // Verify attachment was updated
+      const data = await ctx.instance.getAttachmentData('update-bulk-attach', 'file.txt', 'md5-v2');
+      expect(data).toBe('dXBkYXRlZA==');
+    });
+
+    test('removes attachment via bulkWrite', async () => {
+      // Insert document with attachment
+      const doc = generateTestDoc({ id: 'remove-bulk-attach' });
+      const initialDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'file.txt': {
+            digest: 'md5-remove',
+            length: 4,
+            type: 'text/plain',
+            data: 'ZGF0YQ==',
+          },
+        },
+      };
+
+      const insertResult = await ctx.instance.bulkWrite(
+        [{ document: initialDocData as any }],
+        'test'
+      );
+      assertNoErrors(insertResult);
+
+      // Get the inserted document
+      const docs = await ctx.instance.findDocumentsById(['remove-bulk-attach'], false);
+      const previousDoc = docs[0];
+
+      // Update document without the attachment
+      const updatedDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {}, // Empty - attachment removed
+      };
+
+      const updateResult = await ctx.instance.bulkWrite(
+        [{ document: updatedDocData as any, previous: previousDoc }],
+        'test'
+      );
+      assertNoErrors(updateResult);
+
+      // Verify attachment was removed
+      await expect(
+        ctx.instance.getAttachmentData('remove-bulk-attach', 'file.txt', 'md5-remove')
+      ).rejects.toThrow('SQLITE_ATTACHMENT_NOT_FOUND');
+    });
+
+    test('adds new attachment to existing document', async () => {
+      // Insert document without attachments
+      const doc = generateTestDoc({ id: 'add-attach' });
+      const initialDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {},
+      };
+
+      await ctx.instance.bulkWrite([{ document: initialDocData as any }], 'test');
+
+      // Get document
+      const docs = await ctx.instance.findDocumentsById(['add-attach'], false);
+      const previousDoc = docs[0];
+
+      // Add attachment
+      const updatedDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'newfile.txt': {
+            digest: 'md5-new',
+            length: 3,
+            type: 'text/plain',
+            data: 'bmV3',
+          },
+        },
+      };
+
+      const result = await ctx.instance.bulkWrite(
+        [{ document: updatedDocData as any, previous: previousDoc }],
+        'test'
+      );
+      assertNoErrors(result);
+
+      // Verify attachment was added
+      const data = await ctx.instance.getAttachmentData('add-attach', 'newfile.txt', 'md5-new');
+      expect(data).toBe('bmV3');
+    });
+
+    test('handles mixed attachment operations (add, update, remove)', async () => {
+      // Insert document with two attachments
+      const doc = generateTestDoc({ id: 'mixed-attach' });
+      const initialDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'keep.txt': {
+            digest: 'md5-keep-v1',
+            length: 4,
+            type: 'text/plain',
+            data: 'a2VlcA==',
+          },
+          'remove.txt': {
+            digest: 'md5-remove',
+            length: 6,
+            type: 'text/plain',
+            data: 'cmVtb3Zl',
+          },
+        },
+      };
+
+      await ctx.instance.bulkWrite([{ document: initialDocData as any }], 'test');
+      const docs = await ctx.instance.findDocumentsById(['mixed-attach'], false);
+      const previousDoc = docs[0];
+
+      // Update: keep one (update it), remove one, add one
+      const updatedDocData = {
+        ...doc,
+        _deleted: false,
+        _rev: '',
+        _meta: { lwt: Date.now() },
+        _attachments: {
+          'keep.txt': {
+            digest: 'md5-keep-v2',
+            length: 7,
+            type: 'text/plain',
+            data: 'dXBkYXRlZA==', // Updated
+          },
+          // 'remove.txt' is gone
+          'new.txt': {
+            digest: 'md5-new',
+            length: 3,
+            type: 'text/plain',
+            data: 'bmV3', // New
+          },
+        },
+      };
+
+      const result = await ctx.instance.bulkWrite(
+        [{ document: updatedDocData as any, previous: previousDoc }],
+        'test'
+      );
+      assertNoErrors(result);
+
+      // Verify: keep.txt updated
+      const keepData = await ctx.instance.getAttachmentData('mixed-attach', 'keep.txt', 'md5-keep-v2');
+      expect(keepData).toBe('dXBkYXRlZA==');
+
+      // Verify: new.txt added
+      const newData = await ctx.instance.getAttachmentData('mixed-attach', 'new.txt', 'md5-new');
+      expect(newData).toBe('bmV3');
+
+      // Verify: remove.txt removed
+      await expect(
+        ctx.instance.getAttachmentData('mixed-attach', 'remove.txt', 'md5-remove')
+      ).rejects.toThrow('SQLITE_ATTACHMENT_NOT_FOUND');
     });
   });
 

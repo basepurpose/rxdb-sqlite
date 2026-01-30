@@ -2,6 +2,11 @@
  * Tauri SQLite Adapter
  *
  * Uses @tauri-apps/plugin-sql for native desktop SQLite access.
+ *
+ * LIMITATIONS:
+ * - REGEXP function is NOT available (Tauri SQL plugin doesn't support custom functions)
+ * - Complex regex patterns will fall back to LIKE which may not match all patterns
+ * - For regex queries, consider using simpler patterns or application-level filtering
  */
 
 import type {

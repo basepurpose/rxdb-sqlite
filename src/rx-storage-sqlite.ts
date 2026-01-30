@@ -119,11 +119,18 @@ async function getDefaultAdapterFactory(): Promise<SQLiteAdapterFactory> {
       const { getBrowserAdapter } = await import('./adapters/browser/index.js');
       return getBrowserAdapter;
     }
-    default:
+    case 'node': {
+      const { getNodeAdapter } = await import('./adapters/node/index.js');
+      return getNodeAdapter;
+    }
+    default: {
+      const supportedPlatforms = ['browser', 'capacitor', 'tauri', 'node', 'bun'];
       throw new Error(
-        `No SQLite adapter available for platform: ${platform}. ` +
-        'Please specify an adapter explicitly or use a supported platform.'
+        `[SQLITE_NO_ADAPTER] No SQLite adapter available for platform: "${platform}". ` +
+        `Supported platforms: ${supportedPlatforms.join(', ')}. ` +
+        'Please either: (1) Use a supported platform, or (2) Specify a custom adapter explicitly via the "adapter" option.'
       );
+    }
   }
 }
 

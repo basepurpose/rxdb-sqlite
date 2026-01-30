@@ -1,6 +1,6 @@
 {
   "name": "@basepurpose/rxdb-sqlite",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A free, open-source, cross-platform SQLite storage adapter for RxDB",
   "author": "basepurpose",
   "license": "MIT",
@@ -48,6 +48,16 @@
       "import": "./dist/esm/adapters/tauri/index.js",
       "require": "./dist/cjs/adapters/tauri/index.js",
       "types": "./dist/types/adapters/tauri/index.d.ts"
+    },
+    "./node": {
+      "import": "./dist/esm/adapters/node/index.js",
+      "require": "./dist/cjs/adapters/node/index.js",
+      "types": "./dist/types/adapters/node/index.d.ts"
+    },
+    "./bun": {
+      "import": "./dist/esm/adapters/bun/index.js",
+      "require": "./dist/cjs/adapters/bun/index.js",
+      "types": "./dist/types/adapters/bun/index.d.ts"
     }
   },
   "files": [
@@ -84,6 +94,9 @@
       "optional": true
     },
     "@sqlite.org/sqlite-wasm": {
+      "optional": true
+    },
+    "better-sqlite3": {
       "optional": true
     }
   },

@@ -24,9 +24,9 @@ import type {
   RxJsonSchema,
   RxStorageWriteErrorConflict,
   RxStorageWriteError,
+  RxAttachmentWriteData,
 } from 'rxdb';
 import {
-  newRxError,
   createRevision,
   now,
   RXDB_VERSION,
@@ -42,6 +42,14 @@ import {
   buildSelectQuery,
   buildCountQuery,
 } from './mango-to-sql/index.js';
+import {
+  validateCollectionName,
+  validateDatabaseName,
+  validateSchema,
+  validateNonEmptyArray,
+  validateLimit,
+  validateCheckpoint,
+} from './validation.js';
 
 /**
  * Internal document row as stored in SQLite
@@ -52,6 +60,65 @@ interface DocumentRow {
   deleted: number;
   last_write_time: number;
   data: string;
+}
+
+/**
+ * Error codes and messages for SQLite storage operations
+ */
+const SQLiteErrorCodes = {
+  STORAGE_CLOSED: 'SQLITE_STORAGE_CLOSED',
+  DOCUMENT_NOT_FOUND: 'SQLITE_DOCUMENT_NOT_FOUND',
+  ATTACHMENT_NOT_FOUND: 'SQLITE_ATTACHMENT_NOT_FOUND',
+  DIGEST_MISMATCH: 'SQLITE_DIGEST_MISMATCH',
+  WRITE_FAILED: 'SQLITE_WRITE_FAILED',
+  QUERY_FAILED: 'SQLITE_QUERY_FAILED',
+  INVALID_DOCUMENT_ID: 'SQLITE_INVALID_DOCUMENT_ID',
+  TRANSACTION_FAILED: 'SQLITE_TRANSACTION_FAILED',
+} as const;
+
+/**
+ * Create a detailed error with context information
+ */
+function createStorageError(
+  code: string,
+  message: string,
+  context: {
+    database?: string;
+    collection?: string;
+    documentId?: string;
+    attachmentId?: string;
+    operation?: string;
+    cause?: Error;
+  }
+): Error {
+  const contextParts: string[] = [];
+
+  if (context.database) contextParts.push(`database="${context.database}"`);
+  if (context.collection) contextParts.push(`collection="${context.collection}"`);
+  if (context.documentId) contextParts.push(`documentId="${context.documentId}"`);
+  if (context.attachmentId) contextParts.push(`attachmentId="${context.attachmentId}"`);
+  if (context.operation) contextParts.push(`operation="${context.operation}"`);
+
+  const contextStr = contextParts.length > 0 ? ` [${contextParts.join(', ')}]` : '';
+  const fullMessage = `[${code}] ${message}${contextStr}`;
+
+  const error = new Error(fullMessage);
+  error.name = code;
+
+  if (context.cause) {
+    (error as any).cause = context.cause;
+  }
+
+  return error;
+}
+
+/**
+ * Attachment metadata stored in document._attachments
+ */
+interface AttachmentMeta {
+  digest: string;
+  length: number;
+  type: string;
 }
 
 /**
@@ -191,10 +258,15 @@ export class RxStorageInstanceSQLite<RxDocType>
     context: string
   ): Promise<RxStorageBulkWriteResponse<RxDocType>> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform bulkWrite on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          operation: 'bulkWrite',
+        }
+      );
     }
 
     const successDocs: RxDocumentData<RxDocType>[] = [];
@@ -222,10 +294,22 @@ export class RxStorageInstanceSQLite<RxDocType>
             }
           }
         } catch (err: any) {
+          const docId = writeRow.document[this.primaryPath] as string ||
+            (writeRow.document as any).id as string ||
+            'unknown';
+
+          // Log detailed error in dev mode
+          if (this.devMode) {
+            console.error(
+              `[SQLite] Write failed for document "${docId}" in "${this.collectionName}":`,
+              err
+            );
+          }
+
           errors.push({
             status: 500,
             isError: true,
-            documentId: writeRow.document[this.primaryPath] as string,
+            documentId: docId,
             writeRow,
             validationErrors: [],
           } as any);
@@ -264,7 +348,28 @@ export class RxStorageInstanceSQLite<RxDocType>
     | { document: RxDocumentData<RxDocType>; event: RxStorageChangeEvent<RxDocumentData<RxDocType>> | null }
     | { error: RxStorageWriteError<RxDocType> }
   > {
-    const docId = writeRow.document[this.primaryPath] as string;
+    // Get document ID - handle both 'id' and custom primary keys
+    let docId = writeRow.document[this.primaryPath] as string;
+
+    // Fallback: if primaryPath doesn't work, try 'id' directly
+    if (docId === undefined || docId === null) {
+      docId = (writeRow.document as any).id as string;
+    }
+
+    // Validate document ID
+    if (!docId || typeof docId !== 'string') {
+      throw createStorageError(
+        SQLiteErrorCodes.INVALID_DOCUMENT_ID,
+        `Document must have a valid string ID. Primary key path: "${String(this.primaryPath)}", received: ${typeof docId}`,
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          documentId: String(docId),
+          operation: 'bulkWrite',
+        }
+      );
+    }
+
     const previousDoc = writeRow.previous;
 
     // Check for existing document
@@ -317,7 +422,8 @@ export class RxStorageInstanceSQLite<RxDocType>
     }
 
     // Build the document to write
-    const newRev = createRevision(
+    // Use the revision provided by RxDB if available, otherwise generate one
+    const newRev = writeRow.document._rev || createRevision(
       RXDB_VERSION,
       previousDoc ?? null as any
     );
@@ -390,7 +496,101 @@ export class RxStorageInstanceSQLite<RxDocType>
       };
     }
 
+    // Handle attachments if schema supports them
+    if (this.schema.attachments) {
+      await this._writeAttachments(docId, writeRow, previousDoc);
+    }
+
     return { document: docToWrite, event };
+  }
+
+  /**
+   * Write attachments for a document
+   * Handles insert, update, and delete of attachments
+   */
+  private async _writeAttachments(
+    docId: string,
+    writeRow: BulkWriteRow<RxDocType>,
+    previousDoc: RxDocumentData<RxDocType> | undefined
+  ): Promise<void> {
+    const newAttachments = (writeRow.document as any)._attachments || {};
+    const previousAttachments = previousDoc?._attachments || {};
+
+    // Get the set of attachment IDs
+    const newAttachmentIds = new Set(Object.keys(newAttachments));
+    const previousAttachmentIds = new Set(Object.keys(previousAttachments));
+
+    // Delete removed attachments
+    for (const attachmentId of previousAttachmentIds) {
+      if (!newAttachmentIds.has(attachmentId)) {
+        await this.adapter.exec(
+          `DELETE FROM "${this.collectionName}_attachments" WHERE doc_id = ? AND attachment_id = ?`,
+          [docId, attachmentId]
+        );
+      }
+    }
+
+    // Insert or update attachments
+    for (const attachmentId of newAttachmentIds) {
+      const attachment = newAttachments[attachmentId] as RxAttachmentWriteData | AttachmentMeta;
+      const previousAttachment = previousAttachments[attachmentId] as AttachmentMeta | undefined;
+
+      // Check if this is new attachment data (has 'data' property) or just metadata
+      const hasData = 'data' in attachment && typeof attachment.data === 'string';
+
+      if (hasData) {
+        // This is a new attachment or an update with new data
+        const attachmentData = attachment as RxAttachmentWriteData;
+
+        if (previousAttachment) {
+          // Update existing attachment
+          await this.adapter.exec(
+            `UPDATE "${this.collectionName}_attachments"
+             SET digest = ?, length = ?, type = ?, data = ?
+             WHERE doc_id = ? AND attachment_id = ?`,
+            [
+              attachmentData.digest,
+              attachmentData.length,
+              attachmentData.type,
+              attachmentData.data,
+              docId,
+              attachmentId,
+            ]
+          );
+        } else {
+          // Insert new attachment
+          await this.adapter.exec(
+            `INSERT INTO "${this.collectionName}_attachments" (doc_id, attachment_id, digest, length, type, data)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+              docId,
+              attachmentId,
+              attachmentData.digest,
+              attachmentData.length,
+              attachmentData.type,
+              attachmentData.data,
+            ]
+          );
+        }
+      } else if (!previousAttachment) {
+        // New attachment but only has metadata - this shouldn't normally happen
+        // but handle it gracefully by inserting with empty data
+        const attachmentMeta = attachment as AttachmentMeta;
+        await this.adapter.exec(
+          `INSERT INTO "${this.collectionName}_attachments" (doc_id, attachment_id, digest, length, type, data)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            docId,
+            attachmentId,
+            attachmentMeta.digest,
+            attachmentMeta.length,
+            attachmentMeta.type,
+            '', // Empty data - will need to be fetched separately
+          ]
+        );
+      }
+      // If it's just metadata and attachment already exists, no need to update
+    }
   }
 
   /**
@@ -401,11 +601,19 @@ export class RxStorageInstanceSQLite<RxDocType>
     withDeleted: boolean
   ): Promise<RxDocumentData<RxDocType>[]> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform findDocumentsById on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          operation: 'findDocumentsById',
+        }
+      );
     }
+
+    // Validate input
+    validateNonEmptyArray<string>(ids, 'ids');
 
     if (ids.length === 0) {
       return [];
@@ -430,10 +638,15 @@ export class RxStorageInstanceSQLite<RxDocType>
     preparedQuery: PreparedQuery<RxDocType>
   ): Promise<RxStorageQueryResult<RxDocType>> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform query on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          operation: 'query',
+        }
+      );
     }
 
     const { query } = preparedQuery;
@@ -472,10 +685,15 @@ export class RxStorageInstanceSQLite<RxDocType>
     preparedQuery: PreparedQuery<RxDocType>
   ): Promise<RxStorageCountResult> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform count on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          operation: 'count',
+        }
+      );
     }
 
     const { query } = preparedQuery;
@@ -514,10 +732,21 @@ export class RxStorageInstanceSQLite<RxDocType>
     checkpoint: RxStorageDefaultCheckpoint;
   }> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform getChangedDocumentsSince on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          operation: 'getChangedDocumentsSince',
+        }
+      );
+    }
+
+    // Validate inputs
+    validateLimit(limit);
+    if (checkpoint !== undefined) {
+      validateCheckpoint(checkpoint);
     }
 
     let sql: string;
@@ -571,10 +800,17 @@ export class RxStorageInstanceSQLite<RxDocType>
     digest: string
   ): Promise<string> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform getAttachmentData on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          documentId,
+          attachmentId,
+          operation: 'getAttachmentData',
+        }
+      );
     }
 
     const rows = await this.adapter.query<{ data: string; digest: string }>(
@@ -584,15 +820,31 @@ export class RxStorageInstanceSQLite<RxDocType>
     );
 
     if (rows.length === 0) {
-      throw new Error(
-        `Attachment not found: ${attachmentId} on document ${documentId} in collection ${this.collectionName}`
+      throw createStorageError(
+        SQLiteErrorCodes.ATTACHMENT_NOT_FOUND,
+        `Attachment "${attachmentId}" not found on document "${documentId}"`,
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          documentId,
+          attachmentId,
+          operation: 'getAttachmentData',
+        }
       );
     }
 
     const row = rows[0]!;
     if (row.digest !== digest) {
-      throw new Error(
-        `Attachment digest mismatch: ${attachmentId} on document ${documentId} in collection ${this.collectionName}`
+      throw createStorageError(
+        SQLiteErrorCodes.DIGEST_MISMATCH,
+        `Attachment digest mismatch: expected "${digest}" but found "${row.digest}"`,
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          documentId,
+          attachmentId,
+          operation: 'getAttachmentData',
+        }
       );
     }
 
@@ -600,7 +852,7 @@ export class RxStorageInstanceSQLite<RxDocType>
   }
 
   /**
-   * Clean up old deleted documents
+   * Clean up old deleted documents and their attachments
    */
   async cleanup(minimumDeletedTime: number): Promise<boolean> {
     if (this._closed) {
@@ -608,6 +860,19 @@ export class RxStorageInstanceSQLite<RxDocType>
     }
 
     const cutoffTime = now() - minimumDeletedTime;
+
+    // If attachments are enabled, clean them up first
+    if (this.schema.attachments) {
+      // Delete attachments for documents that will be cleaned up
+      await this.adapter.exec(
+        `DELETE FROM "${this.collectionName}_attachments"
+         WHERE doc_id IN (
+           SELECT id FROM "${this.collectionName}"
+           WHERE deleted = 1 AND last_write_time < ?
+         )`,
+        [cutoffTime]
+      );
+    }
 
     const result = await this.adapter.exec(
       `DELETE FROM "${this.collectionName}"
@@ -655,10 +920,15 @@ export class RxStorageInstanceSQLite<RxDocType>
    */
   async remove(): Promise<void> {
     if (this._closed) {
-      throw newRxError('SC1', {
-        collection: this.collectionName,
-        database: this.databaseName,
-      });
+      throw createStorageError(
+        SQLiteErrorCodes.STORAGE_CLOSED,
+        'Cannot perform remove on closed storage instance',
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          operation: 'remove',
+        }
+      );
     }
 
     await this.adapter.exec(`DROP TABLE IF EXISTS "${this.collectionName}"`);
@@ -680,6 +950,11 @@ export async function createSQLiteStorageInstance<RxDocType>(
   params: RxStorageInstanceCreationParams<RxDocType, SQLiteInstanceCreationOptions>,
   adapter: SQLiteAdapter
 ): Promise<RxStorageInstanceSQLite<RxDocType>> {
+  // Validate inputs
+  validateDatabaseName(params.databaseName);
+  validateCollectionName(params.collectionName);
+  validateSchema<RxDocType>(params.schema);
+
   const instance = new RxStorageInstanceSQLite<RxDocType>(
     storage,
     params.databaseName,

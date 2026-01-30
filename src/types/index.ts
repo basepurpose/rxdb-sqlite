@@ -138,6 +138,40 @@ export interface TauriAdapterOptions {
 }
 
 /**
+ * Node.js-specific configuration options
+ */
+export interface NodeAdapterOptions {
+  /**
+   * Use in-memory database (data is not persisted)
+   * @default false
+   */
+  inMemory?: boolean;
+
+  /**
+   * Custom directory path for database files
+   * If not provided, uses current working directory
+   */
+  path?: string;
+}
+
+/**
+ * Bun-specific configuration options
+ */
+export interface BunAdapterOptions {
+  /**
+   * Use in-memory database (data is not persisted)
+   * @default false
+   */
+  inMemory?: boolean;
+
+  /**
+   * Custom directory path for database files
+   * If not provided, uses current working directory
+   */
+  path?: string;
+}
+
+/**
  * Main configuration for SQLite storage
  */
 export interface SQLiteStorageOptions {
@@ -166,6 +200,16 @@ export interface SQLiteStorageOptions {
    * Tauri-specific options
    */
   tauri?: TauriAdapterOptions;
+
+  /**
+   * Node.js-specific options
+   */
+  node?: NodeAdapterOptions;
+
+  /**
+   * Bun-specific options
+   */
+  bun?: BunAdapterOptions;
 }
 
 // ============================================

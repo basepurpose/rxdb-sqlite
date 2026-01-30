@@ -48,6 +48,8 @@ export type {
   BrowserAdapterOptions,
   CapacitorAdapterOptions,
   TauriAdapterOptions,
+  NodeAdapterOptions,
+  BunAdapterOptions,
   // Adapter
   SQLiteAdapter,
   SQLiteAdapterFactory,
@@ -80,6 +82,23 @@ export {
   PlatformDetection,
   type Platform,
 } from './adapters/interface.js';
+
+// ============================================
+// Validation Utilities Export
+// ============================================
+
+export {
+  ValidationError,
+  validateDatabaseName,
+  validateCollectionName,
+  validateDocumentId,
+  validateSchema,
+  validateNonEmptyString,
+  validatePositiveInteger,
+  validateLimit,
+  validateCheckpoint,
+  sanitizeIdentifier,
+} from './validation.js';
 
 // ============================================
 // Default Export

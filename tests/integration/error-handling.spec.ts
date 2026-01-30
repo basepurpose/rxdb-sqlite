@@ -232,13 +232,13 @@ describe('Error Handling Tests', () => {
       expect(result.documents).toHaveLength(2);
     });
 
-    test('getChangedDocumentsSince with limit 0 returns empty', async () => {
+    test('getChangedDocumentsSince with limit 0 throws validation error', async () => {
       const doc = generateTestDoc({ id: 'limit-zero' });
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'setup');
 
-      const result = await ctx.instance.getChangedDocumentsSince(0);
-
-      expect(result.documents).toHaveLength(0);
+      await expect(ctx.instance.getChangedDocumentsSince(0)).rejects.toThrow(
+        'INVALID_LIMIT'
+      );
     });
   });
 
