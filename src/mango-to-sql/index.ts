@@ -35,6 +35,16 @@ export interface TranslateOptions {
    * Table name for internal field mapping
    */
   tableName?: string | undefined;
+
+  /**
+   * Collection name (required for FTS queries)
+   */
+  collectionName?: string | undefined;
+
+  /**
+   * Fields indexed for full-text search
+   */
+  ftsFields?: string[] | undefined;
 }
 
 /**
@@ -102,7 +112,13 @@ function translateSelector(
   const conditions: string[] = [];
 
   for (const [key, value] of Object.entries(selector)) {
-    if (key.startsWith('$')) {
+    if (key === '$text') {
+      // Full-text search operator
+      const condition = translateTextOperator(value, params, options);
+      if (condition) {
+        conditions.push(condition);
+      }
+    } else if (key.startsWith('$')) {
       // Logical operator at root level
       const condition = translateLogicalOperator(
         key as MangoOperator,
@@ -131,6 +147,71 @@ function translateSelector(
   }
 
   return `(${conditions.join(' AND ')})`;
+}
+
+/**
+ * Translate $text operator to FTS5 query
+ */
+function translateTextOperator(
+  value: unknown,
+  params: unknown[],
+  options: TranslateOptions
+): string {
+  if (!options.collectionName) {
+    throw new Error(
+      `[MANGO_QUERY_ERROR] $text operator requires collectionName in options. ` +
+      `This is set automatically when using the storage instance.`
+    );
+  }
+
+  if (!options.ftsFields || options.ftsFields.length === 0) {
+    throw new Error(
+      `[MANGO_QUERY_ERROR] $text operator requires full-text search to be enabled on the collection. ` +
+      `Add a "fulltext" configuration to your schema: { fulltext: { fields: ["field1", "field2"] } }`
+    );
+  }
+
+  const ftsTableName = `${options.collectionName}_fts`;
+
+  // Handle different $text query formats
+  if (typeof value === 'string') {
+    // Simple string query
+    params.push(value);
+    return `id IN (SELECT doc_id FROM "${ftsTableName}" WHERE "${ftsTableName}" MATCH ?)`;
+  }
+
+  if (typeof value === 'object' && value !== null) {
+    const textQuery = value as Record<string, unknown>;
+
+    // Must have $search
+    if (!textQuery.$search || typeof textQuery.$search !== 'string') {
+      throw new Error(
+        `[MANGO_QUERY_ERROR] $text operator requires a $search string. ` +
+        `Example: { $text: { $search: "search terms" } }`
+      );
+    }
+
+    let searchQuery = textQuery.$search as string;
+
+    // If $field is specified, prefix the query with the field name
+    if (textQuery.$field && typeof textQuery.$field === 'string') {
+      if (!options.ftsFields.includes(textQuery.$field)) {
+        throw new Error(
+          `[MANGO_QUERY_ERROR] Field "${textQuery.$field}" is not indexed for full-text search. ` +
+          `Indexed fields: ${options.ftsFields.join(', ')}`
+        );
+      }
+      searchQuery = `${textQuery.$field}:${searchQuery}`;
+    }
+
+    params.push(searchQuery);
+    return `id IN (SELECT doc_id FROM "${ftsTableName}" WHERE "${ftsTableName}" MATCH ?)`;
+  }
+
+  throw new Error(
+    `[MANGO_QUERY_ERROR] $text operator requires a string or object with $search. ` +
+    `Examples: { $text: "search terms" } or { $text: { $search: "search terms" } }`
+  );
 }
 
 /**

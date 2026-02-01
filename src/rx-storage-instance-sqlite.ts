@@ -43,6 +43,14 @@ import {
   buildCountQuery,
 } from './mango-to-sql/index.js';
 import {
+  extractFTSConfig,
+  getCreateFTSTableSQL,
+  getCreateFTSTriggerSQL,
+  getPopulateFTSSQL,
+  getDropFTSSQL,
+} from './fts/index.js';
+import type { FullTextSearchConfig } from './fts/index.js';
+import {
   validateCollectionName,
   validateDatabaseName,
   validateSchema,
@@ -202,6 +210,11 @@ export class RxStorageInstanceSQLite<RxDocType>
   public readonly internals: SQLiteInternals;
   public readonly options: SQLiteInstanceCreationOptions;
 
+  /**
+   * Full-text search configuration extracted from schema
+   */
+  public readonly ftsConfig: FullTextSearchConfig | null;
+
   private _closed = false;
   private _changeEventSubject = new Subject<
     EventBulk<RxStorageChangeEvent<RxDocumentData<RxDocType>>, RxStorageDefaultCheckpoint>
@@ -229,6 +242,9 @@ export class RxStorageInstanceSQLite<RxDocType>
       collectionName,
       closed: false,
     };
+
+    // Extract FTS configuration from schema
+    this.ftsConfig = extractFTSConfig<RxDocType>(this.schema);
   }
 
   /**
@@ -247,6 +263,57 @@ export class RxStorageInstanceSQLite<RxDocType>
     // Create attachments table if schema has attachments
     if (this.schema.attachments) {
       await this.adapter.exec(getCreateAttachmentsTableSQL(this.collectionName));
+    }
+
+    // Create FTS5 table and triggers if full-text search is enabled
+    if (this.ftsConfig) {
+      await this._initializeFTS();
+    }
+  }
+
+  /**
+   * Initialize Full-Text Search tables and triggers
+   */
+  private async _initializeFTS(): Promise<void> {
+    if (!this.ftsConfig) return;
+
+    try {
+      // Create FTS5 virtual table
+      await this.adapter.exec(getCreateFTSTableSQL(this.collectionName, this.ftsConfig));
+
+      // Create triggers for automatic sync
+      const triggers = getCreateFTSTriggerSQL(this.collectionName, this.ftsConfig);
+      for (const sql of triggers) {
+        await this.adapter.exec(sql);
+      }
+
+      // Populate FTS table if there's existing data
+      // (This handles re-initialization scenarios)
+      const countResult = await this.adapter.query<{ count: number }>(
+        `SELECT COUNT(*) as count FROM "${this.collectionName}" WHERE deleted = 0`,
+        []
+      );
+
+      const ftsCountResult = await this.adapter.query<{ count: number }>(
+        `SELECT COUNT(*) as count FROM "${this.collectionName}_fts"`,
+        []
+      );
+
+      // Only populate if main table has data but FTS is empty
+      const mainCount = countResult[0]?.count ?? 0;
+      const ftsCount = ftsCountResult[0]?.count ?? 0;
+      if (mainCount > 0 && ftsCount === 0 && this.ftsConfig) {
+        await this.adapter.exec(getPopulateFTSSQL(this.collectionName, this.ftsConfig));
+      }
+    } catch (err) {
+      // FTS5 might not be available on all SQLite builds
+      if (this.devMode) {
+        console.warn(
+          `[SQLite] Full-text search initialization failed for "${this.collectionName}". ` +
+          `FTS5 may not be supported in this SQLite build.`,
+          err
+        );
+      }
     }
   }
 
@@ -662,6 +729,8 @@ export class RxStorageInstanceSQLite<RxDocType>
       sort: query.sort as any,
       skip: query.skip,
       limit: query.limit,
+      collectionName: this.collectionName,
+      ftsFields: this.ftsConfig?.fields,
     });
 
     const { sql, params } = buildSelectQuery(
@@ -702,7 +771,10 @@ export class RxStorageInstanceSQLite<RxDocType>
     // Ensure we filter out deleted docs
     const finalSelector = { ...selector, _deleted: { $ne: true } };
 
-    const translated = translateMangoToSQL(finalSelector as any, {});
+    const translated = translateMangoToSQL(finalSelector as any, {
+      collectionName: this.collectionName,
+      ftsFields: this.ftsConfig?.fields,
+    });
     const { sql, params } = buildCountQuery(this.collectionName, translated);
 
     const rows = await this.adapter.query<{ count: number }>(sql, params);
@@ -929,6 +1001,18 @@ export class RxStorageInstanceSQLite<RxDocType>
           operation: 'remove',
         }
       );
+    }
+
+    // Drop FTS tables and triggers if they exist
+    if (this.ftsConfig) {
+      const dropStatements = getDropFTSSQL(this.collectionName);
+      for (const sql of dropStatements) {
+        try {
+          await this.adapter.exec(sql);
+        } catch {
+          // Ignore errors - tables/triggers might not exist
+        }
+      }
     }
 
     await this.adapter.exec(`DROP TABLE IF EXISTS "${this.collectionName}"`);

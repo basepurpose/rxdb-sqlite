@@ -172,6 +172,47 @@ export interface BunAdapterOptions {
 }
 
 /**
+ * React Native-specific configuration options (expo-sqlite)
+ */
+export interface ReactNativeAdapterOptions {
+  /**
+   * Use in-memory database (data is not persisted)
+   * @default false
+   */
+  inMemory?: boolean;
+
+  /**
+   * Database file extension
+   * @default '.db'
+   */
+  extension?: string;
+}
+
+/**
+ * Electron-specific configuration options
+ */
+export interface ElectronAdapterOptions {
+  /**
+   * Use in-memory database (data is not persisted)
+   * @default false
+   */
+  inMemory?: boolean;
+
+  /**
+   * Custom directory path for database files
+   * If not provided, uses Electron's app.getPath('userData')
+   */
+  path?: string;
+
+  /**
+   * Use better-sqlite3 in main process
+   * If false, uses sql.js in renderer process
+   * @default true
+   */
+  useMainProcess?: boolean;
+}
+
+/**
  * Main configuration for SQLite storage
  */
 export interface SQLiteStorageOptions {
@@ -210,6 +251,16 @@ export interface SQLiteStorageOptions {
    * Bun-specific options
    */
   bun?: BunAdapterOptions;
+
+  /**
+   * React Native-specific options (expo-sqlite)
+   */
+  reactNative?: ReactNativeAdapterOptions;
+
+  /**
+   * Electron-specific options
+   */
+  electron?: ElectronAdapterOptions;
 }
 
 // ============================================
@@ -424,7 +475,8 @@ export type MangoOperator =
   | '$regex'
   | '$elemMatch'
   | '$size'
-  | '$all';
+  | '$all'
+  | '$text';
 
 // ============================================
 // Change Event Types

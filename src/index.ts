@@ -50,6 +50,8 @@ export type {
   TauriAdapterOptions,
   NodeAdapterOptions,
   BunAdapterOptions,
+  ReactNativeAdapterOptions,
+  ElectronAdapterOptions,
   // Adapter
   SQLiteAdapter,
   SQLiteAdapterFactory,
@@ -99,6 +101,49 @@ export {
   validateCheckpoint,
   sanitizeIdentifier,
 } from './validation.js';
+
+// ============================================
+// Full-Text Search Export
+// ============================================
+
+export {
+  extractFTSConfig,
+  getFTSTableName,
+  getCreateFTSTableSQL,
+  getCreateFTSTriggerSQL,
+  getPopulateFTSSQL,
+  translateTextQuery,
+  buildFTSSearchQuery,
+  getRebuildFTSSQL,
+  getDropFTSSQL,
+  isFTSSupported,
+  buildHighlightQuery,
+  buildSnippetQuery,
+} from './fts/index.js';
+
+export type {
+  FullTextSearchConfig,
+  TextSearchQuery,
+} from './fts/index.js';
+
+// ============================================
+// Index Advisor Export
+// ============================================
+
+export {
+  analyzeQuery,
+  suggestIndexes,
+  analyzeIndexCoverage,
+  explainQuery,
+  getExistingIndexes,
+  suggestIndexesFromSchema,
+} from './index-advisor/index.js';
+
+export type {
+  IndexSuggestion,
+  QueryAnalysis,
+  IndexCoverage,
+} from './index-advisor/index.js';
 
 // ============================================
 // Default Export

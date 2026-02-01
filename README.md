@@ -34,6 +34,8 @@ This project provides a **free, MIT-licensed** SQLite storage that is:
 | Browser | ✅ Working | @sqlite.org/sqlite-wasm + OPFS |
 | Node.js | ✅ Working | better-sqlite3 |
 | Bun | ✅ Working | bun:sqlite (native) |
+| React Native | ✅ Working | expo-sqlite |
+| Electron | ✅ Working | better-sqlite3 |
 | Capacitor (iOS) | ✅ Working | @capacitor-community/sqlite |
 | Capacitor (Android) | ✅ Working | @capacitor-community/sqlite |
 | Tauri (Windows) | ✅ Working | @tauri-apps/plugin-sql |
@@ -56,6 +58,16 @@ npm install better-sqlite3
 ```
 
 **Bun** - No additional dependencies needed (native SQLite support).
+
+**React Native**:
+```bash
+npx expo install expo-sqlite
+```
+
+**Electron**:
+```bash
+npm install better-sqlite3
+```
 
 **Capacitor**:
 ```bash
@@ -174,6 +186,36 @@ const db = await createRxDatabase({
 });
 ```
 
+### React Native (Expo)
+
+```typescript
+import { createRxDatabase } from 'rxdb';
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/react-native';
+
+const db = await createRxDatabase({
+  name: 'mydb',
+  storage: getRxStorageSQLiteCommunity()
+});
+```
+
+### Electron
+
+```typescript
+import { createRxDatabase } from 'rxdb';
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/electron';
+
+const db = await createRxDatabase({
+  name: 'mydb',
+  storage: getRxStorageSQLiteCommunity({
+    electron: {
+      // Custom path or use Electron's userData by default
+      path: './data',
+      inMemory: false
+    }
+  })
+});
+```
+
 ## Features
 
 ### Full Mango Query Support
@@ -263,6 +305,115 @@ const replication = replicateCouchDB({
 });
 ```
 
+### Full-Text Search (FTS5)
+
+Enable powerful full-text search on your documents using SQLite's FTS5 extension:
+
+```typescript
+// Define schema with full-text search
+const schema = {
+  version: 0,
+  primaryKey: 'id',
+  type: 'object',
+  properties: {
+    id: { type: 'string', maxLength: 100 },
+    title: { type: 'string' },
+    content: { type: 'string' },
+    tags: { type: 'string' }
+  },
+  required: ['id', 'title'],
+  // Enable FTS on specific fields
+  fulltext: {
+    fields: ['title', 'content', 'tags'],
+    tokenizer: 'unicode61' // 'unicode61' | 'porter' | 'ascii' | 'trigram'
+  }
+};
+
+// Search with $text operator
+const results = await db.articles.find({
+  selector: {
+    $text: 'javascript tutorial'
+  }
+}).exec();
+
+// Search in specific field
+const results = await db.articles.find({
+  selector: {
+    $text: { $search: 'react', $field: 'title' }
+  }
+}).exec();
+
+// Combine with other conditions
+const results = await db.articles.find({
+  selector: {
+    $text: 'typescript',
+    status: 'published'
+  }
+}).exec();
+
+// FTS5 advanced syntax
+const results = await db.articles.find({
+  selector: {
+    $text: 'JavaScript OR TypeScript'  // Boolean operators
+  }
+}).exec();
+
+const results = await db.articles.find({
+  selector: {
+    $text: '"exact phrase match"'  // Phrase search
+  }
+}).exec();
+```
+
+### Index Advisor
+
+Automatically analyze your queries and get index suggestions for better performance:
+
+```typescript
+import {
+  analyzeQuery,
+  suggestIndexes,
+  analyzeIndexCoverage,
+  explainQuery,
+  getExistingIndexes,
+  suggestIndexesFromSchema
+} from '@basepurpose/rxdb-sqlite';
+
+// Analyze a query
+const analysis = analyzeQuery({
+  selector: { status: 'active', age: { $gte: 18 } },
+  sort: [{ createdAt: 'desc' }]
+});
+// analysis.equalityFields: ['status']
+// analysis.rangeFields: ['age']
+// analysis.sortFields: ['createdAt']
+
+// Get index suggestions
+const suggestions = suggestIndexes(
+  { selector: { status: 'active', age: { $gte: 18 } } },
+  'users'
+);
+// Returns:
+// [{
+//   columns: ['status', 'age'],
+//   reason: 'Optimizes equality filters on status. Supports range queries on age',
+//   priority: 50,
+//   createSQL: 'CREATE INDEX IF NOT EXISTS "idx_users_status_age" ON "users" ...',
+//   estimatedImprovement: 'Medium - likely 2-5x faster'
+// }]
+
+// Analyze how well existing indexes cover a query
+const coverage = analyzeIndexCoverage(
+  { selector: { status: 'active' } },
+  [{ name: 'idx_status', columns: ['status'] }]
+);
+// coverage[0].coveragePercent: 100
+// coverage[0].isFullyCovering: true
+
+// Get EXPLAIN QUERY PLAN output for debugging
+const plan = await explainQuery(adapter, 'SELECT * FROM users WHERE ...');
+```
+
 ### Works with RxDB Plugins
 
 - CRDT Plugin
@@ -339,6 +490,8 @@ Creates an RxStorage instance for SQLite. The platform is auto-detected.
 | `tauri` | `TauriAdapterOptions` | Tauri-specific options |
 | `node` | `NodeAdapterOptions` | Node.js-specific options |
 | `bun` | `BunAdapterOptions` | Bun-specific options |
+| `reactNative` | `ReactNativeAdapterOptions` | React Native-specific options |
+| `electron` | `ElectronAdapterOptions` | Electron-specific options |
 
 ### Platform-Specific Exports
 
@@ -357,6 +510,12 @@ import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/node';
 
 // Bun (native sqlite)
 import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/bun';
+
+// React Native (expo-sqlite)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/react-native';
+
+// Electron (better-sqlite3)
+import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite/electron';
 ```
 
 ### Utility Functions
@@ -436,6 +595,9 @@ The storage supports all standard Mango query operators:
 **String:**
 - `$regex` (with `$options` for flags)
 
+**Full-Text Search:**
+- `$text` - Full-text search using FTS5 (requires schema configuration)
+
 ### Error Handling
 
 The storage provides detailed error messages with context:
@@ -496,13 +658,13 @@ bun run build
 - [x] Tauri adapter
 - [x] Node.js adapter (better-sqlite3)
 - [x] Bun adapter (native)
+- [x] React Native adapter (expo-sqlite)
+- [x] Electron adapter (better-sqlite3)
 - [x] Attachment support
 - [x] Full Mango query support
-- [x] Comprehensive test suite (343+ tests)
-- [ ] React Native adapter
-- [ ] Electron adapter
-- [ ] Full-text search support
-- [ ] Automatic index suggestions
+- [x] Full-text search (FTS5) with $text operator
+- [x] Automatic index suggestions (Index Advisor)
+- [x] Comprehensive test suite (394+ tests)
 
 ## FAQ
 
@@ -520,7 +682,7 @@ Yes! We follow semantic versioning and maintain high test coverage. Many project
 
 ### What about React Native?
 
-React Native support is planned. For now, consider using the Capacitor adapter with Capacitor's React Native compatibility layer.
+React Native is fully supported using expo-sqlite! Install with `npx expo install expo-sqlite` and import from `@basepurpose/rxdb-sqlite/react-native`.
 
 ## License
 
