@@ -12,7 +12,7 @@ import type {
   SQLiteExecResult,
   SQLiteStorageOptions,
 } from '../../types/index.js';
-import { BaseSQLiteAdapter } from '../interface.js';
+import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
 
 // Type for Bun's SQLite Database
 type BunDatabase = {
@@ -90,11 +90,21 @@ export class BunSQLiteAdapter extends BaseSQLiteAdapter {
 
   /**
    * Register REGEXP function for regex pattern matching in SQL
+   * Note: Bun's SQLite doesn't support custom SQL functions,
+   * so REGEXP queries will fall back to LIKE patterns
    */
   private _registerRegexpFunction(): void {
     // Bun's SQLite doesn't support custom functions the same way
     // Regex queries will fall back to LIKE patterns
     this.debug('REGEXP function not available in Bun SQLite - using LIKE fallback');
+  }
+
+  /**
+   * Bun adapter does NOT support REGEXP (no custom function API)
+   * Complex regex patterns will throw an error suggesting LIKE alternatives
+   */
+  override supportsRegexp(): boolean {
+    return false;
   }
 
   async exec(sql: string, params?: unknown[]): Promise<SQLiteExecResult> {
@@ -119,7 +129,7 @@ export class BunSQLiteAdapter extends BaseSQLiteAdapter {
       }
     } catch (err) {
       this.logError('SQL execution error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
 
@@ -136,7 +146,7 @@ export class BunSQLiteAdapter extends BaseSQLiteAdapter {
       return rows;
     } catch (err) {
       this.logError('SQL query error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'query', sql, params, err);
     }
   }
 

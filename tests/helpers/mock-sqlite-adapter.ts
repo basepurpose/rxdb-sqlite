@@ -140,6 +140,14 @@ export class MockSQLiteAdapter implements SQLiteAdapter {
     return this._isOpen;
   }
 
+  supportsRegexp(): boolean {
+    return false;
+  }
+
+  supportsNestedTransactions(): boolean {
+    return false;
+  }
+
   async close(): Promise<void> {
     this._isOpen = false;
     this._databaseName = null;

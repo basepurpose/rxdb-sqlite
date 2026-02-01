@@ -105,6 +105,19 @@ export class RealSQLiteAdapter implements SQLiteAdapter {
     return this._isOpen;
   }
 
+  getDatabaseName(): string | null {
+    return this._databaseName;
+  }
+
+  supportsRegexp(): boolean {
+    // This adapter registers REGEXP function in open()
+    return true;
+  }
+
+  supportsNestedTransactions(): boolean {
+    return false;
+  }
+
   async close(): Promise<void> {
     if (this._db) {
       this._db.close();

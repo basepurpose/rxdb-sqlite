@@ -342,6 +342,19 @@ export interface SQLiteAdapter {
    * Remove the database completely
    */
   remove(): Promise<void>;
+
+  /**
+   * Whether this adapter supports the REGEXP SQL function
+   * Adapters that register a custom REGEXP function return true
+   * @returns true if REGEXP is supported, false otherwise
+   */
+  supportsRegexp(): boolean;
+
+  /**
+   * Whether this adapter supports nested transactions (savepoints)
+   * @returns true if nested transactions are supported
+   */
+  supportsNestedTransactions(): boolean;
 }
 
 /**

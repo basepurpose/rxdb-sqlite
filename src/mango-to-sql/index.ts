@@ -32,6 +32,13 @@ export interface TranslateOptions {
   preferLike?: boolean | undefined;
 
   /**
+   * Whether the adapter supports the REGEXP SQL function
+   * When false, complex regex patterns will throw an error
+   * @default true
+   */
+  supportsRegexp?: boolean | undefined;
+
+  /**
    * Table name for internal field mapping
    */
   tableName?: string | undefined;
@@ -587,6 +594,13 @@ function translateElemMatch(
 
 /**
  * Translate $regex to SQL
+ * @param sqlField - The SQL field expression
+ * @param pattern - The regex pattern
+ * @param options - Regex options (e.g., 'i' for case-insensitive)
+ * @param params - Array to append SQL parameters to
+ * @param translationOptions - Query translation options
+ * @returns SQL condition string
+ * @throws Error if REGEXP is not supported and pattern can't be converted to LIKE
  */
 function translateRegex(
   sqlField: string,
@@ -596,9 +610,11 @@ function translateRegex(
   translationOptions: TranslateOptions
 ): string {
   const caseInsensitive = options?.includes('i');
+  const supportsRegexp = translationOptions.supportsRegexp !== false; // Default to true
 
   // Try to optimize simple patterns to LIKE
-  if (translationOptions.preferLike) {
+  // This is preferred when: explicitly requested, or when REGEXP is not supported
+  if (translationOptions.preferLike || !supportsRegexp) {
     const likePattern = regexToLike(pattern);
     if (likePattern !== null) {
       params.push(likePattern);
@@ -606,6 +622,15 @@ function translateRegex(
         return `LOWER(${sqlField}) LIKE LOWER(?)`;
       }
       return `${sqlField} LIKE ?`;
+    }
+
+    // If we can't convert to LIKE and REGEXP is not supported, throw
+    if (!supportsRegexp) {
+      throw new Error(
+        `[MANGO_QUERY_ERROR] $regex pattern "${pattern}" cannot be converted to LIKE and REGEXP is not supported on this platform. ` +
+        `Supported patterns for LIKE conversion: ^prefix, suffix$, ^exact$, or simple alphanumeric strings. ` +
+        `Consider using a simpler pattern or a platform that supports REGEXP (Node.js, Electron).`
+      );
     }
   }
 

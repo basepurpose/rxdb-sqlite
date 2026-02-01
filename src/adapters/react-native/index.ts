@@ -25,7 +25,7 @@ import type {
   SQLiteExecResult,
   SQLiteStorageOptions,
 } from '../../types/index.js';
-import { BaseSQLiteAdapter } from '../interface.js';
+import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
 
 // Type definitions for expo-sqlite
 interface ExpoSQLiteDatabase {
@@ -125,11 +125,7 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
       }
     } catch (err) {
       this.logError('SQL execution error:', err);
-      throw new Error(
-        `SQL exec error: ${err instanceof Error ? err.message : String(err)}\n` +
-        `SQL: ${sql}\n` +
-        `Params: ${JSON.stringify(params)}`
-      );
+      throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
 
@@ -145,11 +141,7 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
       return rows;
     } catch (err) {
       this.logError('SQL query error:', err);
-      throw new Error(
-        `SQL query error: ${err instanceof Error ? err.message : String(err)}\n` +
-        `SQL: ${sql}\n` +
-        `Params: ${JSON.stringify(params)}`
-      );
+      throw wrapAdapterError(this.name, 'query', sql, params, err);
     }
   }
 
@@ -212,6 +204,14 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     } catch (err) {
       this.logError('Could not remove database file:', err);
     }
+  }
+
+  /**
+   * React Native (expo-sqlite) does NOT support custom SQL functions,
+   * so REGEXP is not available. Complex regex patterns will throw an error.
+   */
+  override supportsRegexp(): boolean {
+    return false;
   }
 }
 

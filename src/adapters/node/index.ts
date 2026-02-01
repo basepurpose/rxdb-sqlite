@@ -12,7 +12,7 @@ import type {
   SQLiteExecResult,
   SQLiteStorageOptions,
 } from '../../types/index.js';
-import { BaseSQLiteAdapter } from '../interface.js';
+import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
 
 // Type for better-sqlite3 Database
 type BetterSqlite3Database = {
@@ -130,7 +130,7 @@ export class NodeSQLiteAdapter extends BaseSQLiteAdapter {
       }
     } catch (err) {
       this.logError('SQL execution error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
 
@@ -147,7 +147,7 @@ export class NodeSQLiteAdapter extends BaseSQLiteAdapter {
       return rows;
     } catch (err) {
       this.logError('SQL query error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'query', sql, params, err);
     }
   }
 
@@ -218,6 +218,13 @@ export class NodeSQLiteAdapter extends BaseSQLiteAdapter {
     } catch (err) {
       this.logError('Could not remove database file:', err);
     }
+  }
+
+  /**
+   * Node.js adapter supports REGEXP via better-sqlite3's custom function API
+   */
+  override supportsRegexp(): boolean {
+    return true;
   }
 }
 

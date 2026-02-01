@@ -30,7 +30,7 @@ import type {
   SQLiteExecResult,
   SQLiteStorageOptions,
 } from '../../types/index.js';
-import { BaseSQLiteAdapter } from '../interface.js';
+import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
 
 // Type definitions for better-sqlite3
 interface BetterSqlite3Statement {
@@ -178,11 +178,7 @@ export class ElectronSQLiteAdapter extends BaseSQLiteAdapter {
       }
     } catch (err) {
       this.logError('SQL execution error:', err);
-      throw new Error(
-        `SQL exec error: ${err instanceof Error ? err.message : String(err)}\n` +
-        `SQL: ${sql}\n` +
-        `Params: ${JSON.stringify(params)}`
-      );
+      throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
 
@@ -199,11 +195,7 @@ export class ElectronSQLiteAdapter extends BaseSQLiteAdapter {
       return rows;
     } catch (err) {
       this.logError('SQL query error:', err);
-      throw new Error(
-        `SQL query error: ${err instanceof Error ? err.message : String(err)}\n` +
-        `SQL: ${sql}\n` +
-        `Params: ${JSON.stringify(params)}`
-      );
+      throw wrapAdapterError(this.name, 'query', sql, params, err);
     }
   }
 
@@ -274,6 +266,13 @@ export class ElectronSQLiteAdapter extends BaseSQLiteAdapter {
     } catch (err) {
       this.logError('Could not remove database file:', err);
     }
+  }
+
+  /**
+   * Electron adapter supports REGEXP via better-sqlite3's custom function API
+   */
+  override supportsRegexp(): boolean {
+    return true;
   }
 }
 

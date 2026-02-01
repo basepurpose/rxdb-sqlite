@@ -104,6 +104,23 @@ export abstract class BaseSQLiteAdapter implements SQLiteAdapter {
   protected logError(message: string, error: unknown): void {
     console.error(`[${this.name}] ${message}`, error);
   }
+
+  /**
+   * Whether this adapter supports the REGEXP SQL function
+   * Adapters that register a custom REGEXP function should override this
+   * @returns true if REGEXP is supported, false otherwise
+   */
+  supportsRegexp(): boolean {
+    return false;
+  }
+
+  /**
+   * Whether this adapter supports nested transactions (savepoints)
+   * @returns true if nested transactions are supported, false otherwise
+   */
+  supportsNestedTransactions(): boolean {
+    return false;
+  }
 }
 
 /**
@@ -160,13 +177,46 @@ export const PlatformDetection = {
   },
 
   /**
-   * Check if running in Node.js
+   * Check if running in Node.js (but not Bun or Electron)
    */
   isNode(): boolean {
     return (
       typeof process !== 'undefined' &&
       process.versions != null &&
-      process.versions.node != null
+      process.versions.node != null &&
+      !this.isBun() &&
+      !this.isElectron()
+    );
+  },
+
+  /**
+   * Check if running in Bun runtime
+   */
+  isBun(): boolean {
+    return (
+      typeof process !== 'undefined' &&
+      typeof (process as any).versions?.bun !== 'undefined'
+    );
+  },
+
+  /**
+   * Check if running in Electron
+   */
+  isElectron(): boolean {
+    return (
+      typeof process !== 'undefined' &&
+      typeof (process as any).versions?.electron !== 'undefined'
+    );
+  },
+
+  /**
+   * Check if running in React Native
+   */
+  isReactNative(): boolean {
+    return (
+      typeof navigator !== 'undefined' &&
+      typeof (navigator as any).product === 'string' &&
+      (navigator as any).product === 'ReactNative'
     );
   },
 
@@ -192,14 +242,73 @@ export const PlatformDetection = {
 
   /**
    * Detect the current platform
+   * Order matters: more specific platforms are checked first
    */
-  detectPlatform(): 'capacitor' | 'tauri' | 'browser' | 'node' | 'unknown' {
+  detectPlatform(): Platform {
+    // Mobile/native platforms first
     if (this.isCapacitor()) return 'capacitor';
+    if (this.isReactNative()) return 'react-native';
+
+    // Desktop platforms
     if (this.isTauri()) return 'tauri';
-    if (this.isBrowser()) return 'browser';
+    if (this.isElectron()) return 'electron';
+
+    // Server-side JS runtimes
+    if (this.isBun()) return 'bun';
     if (this.isNode()) return 'node';
+
+    // Browser fallback
+    if (this.isBrowser()) return 'browser';
+
     return 'unknown';
   },
 };
 
-export type Platform = ReturnType<typeof PlatformDetection.detectPlatform>;
+/**
+ * All supported platforms
+ */
+export type Platform =
+  | 'capacitor'
+  | 'tauri'
+  | 'browser'
+  | 'node'
+  | 'bun'
+  | 'electron'
+  | 'react-native'
+  | 'unknown';
+
+/**
+ * Wrap an adapter error with context for debugging
+ * Provides consistent error format across all adapters
+ *
+ * @param adapterName - Name of the adapter
+ * @param operation - The operation that failed (exec, query, transaction)
+ * @param sql - The SQL statement that was executed
+ * @param params - The parameters passed to the SQL statement
+ * @param error - The original error
+ * @returns A new Error with context
+ */
+export function wrapAdapterError(
+  adapterName: string,
+  operation: 'exec' | 'query' | 'transaction' | 'open' | 'close',
+  sql: string | undefined,
+  params: unknown[] | undefined,
+  error: unknown
+): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const sqlInfo = sql ? `\nSQL: ${sql}` : '';
+  const paramsInfo = params && params.length > 0 ? `\nParams: ${JSON.stringify(params)}` : '';
+
+  const wrappedError = new Error(
+    `[${adapterName}] ${operation} error: ${message}${sqlInfo}${paramsInfo}`
+  );
+
+  // Preserve the original error as cause
+  (wrappedError as any).cause = error;
+  (wrappedError as any).adapterName = adapterName;
+  (wrappedError as any).operation = operation;
+  (wrappedError as any).sql = sql;
+  (wrappedError as any).params = params;
+
+  return wrappedError;
+}

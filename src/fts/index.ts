@@ -10,6 +10,7 @@
 
 import type { RxJsonSchema, RxDocumentData } from 'rxdb';
 import type { SQLiteAdapter } from '../types/index.js';
+import { sanitizeIdentifier } from '../validation.js';
 
 /**
  * Full-text search configuration for a schema
@@ -32,6 +33,13 @@ export interface FullTextSearchConfig {
    * e.g., { remove_diacritics: 1 }
    */
   tokenizerOptions?: Record<string, string | number>;
+
+  /**
+   * Optional field weights for BM25 ranking
+   * Higher weights make matches in that field more important
+   * @example { title: 2.0, content: 1.0 } // title matches are twice as important
+   */
+  fieldWeights?: Record<string, number>;
 }
 
 /**
@@ -56,9 +64,11 @@ const DEFAULT_TOKENIZER = 'unicode61';
 
 /**
  * Get the FTS table name for a collection
+ * @param collectionName - The collection/table name
+ * @returns Sanitized FTS table name
  */
 export function getFTSTableName(collectionName: string): string {
-  return `${collectionName}_fts`;
+  return `${sanitizeIdentifier(collectionName)}_fts`;
 }
 
 /**
@@ -90,6 +100,9 @@ export function extractFTSConfig<T>(
 /**
  * Generate SQL to create an FTS5 virtual table
  * Uses a standalone FTS5 table (not external content) for simpler sync
+ * @param collectionName - The collection/table name
+ * @param config - FTS configuration with fields and tokenizer
+ * @returns SQL to create FTS5 virtual table
  */
 export function getCreateFTSTableSQL(
   collectionName: string,
@@ -97,7 +110,7 @@ export function getCreateFTSTableSQL(
 ): string {
   const ftsTableName = getFTSTableName(collectionName);
 
-  // Build tokenizer string
+  // Build tokenizer string - tokenizer names are predefined constants, safe to use
   let tokenizerStr: string = config.tokenizer || DEFAULT_TOKENIZER;
   if (config.tokenizerOptions) {
     const opts = Object.entries(config.tokenizerOptions)
@@ -107,8 +120,9 @@ export function getCreateFTSTableSQL(
   }
 
   // FTS5 columns: doc_id (UNINDEXED for linking), plus all indexed fields
-  // We use a standalone FTS5 table, not external content, for simpler sync
-  const fieldColumns = config.fields.join(', ');
+  // Sanitize field names to prevent SQL injection
+  const safeFields = config.fields.map(field => sanitizeIdentifier(field));
+  const fieldColumns = safeFields.join(', ');
 
   return `
     CREATE VIRTUAL TABLE IF NOT EXISTS "${ftsTableName}"
@@ -123,17 +137,24 @@ export function getCreateFTSTableSQL(
 /**
  * Generate SQL to create FTS triggers for automatic sync
  * These triggers keep FTS index in sync with main table
+ * @param collectionName - The collection/table name
+ * @param config - FTS configuration with fields
+ * @returns Array of SQL trigger creation statements
  */
 export function getCreateFTSTriggerSQL(
   collectionName: string,
   config: FullTextSearchConfig
 ): string[] {
   const ftsTableName = getFTSTableName(collectionName);
+  const safeCollectionName = sanitizeIdentifier(collectionName);
   const triggers: string[] = [];
 
-  // Extract field values from JSON for INSERT
+  // Sanitize field names to prevent SQL injection
+  const safeFields = config.fields.map(field => sanitizeIdentifier(field));
+
+  // Extract field values from JSON for INSERT (with sanitized field paths)
   const fieldExtracts = config.fields
-    .map(field => `json_extract(NEW.data, '$.${field}')`)
+    .map(field => `json_extract(NEW.data, '$.${sanitizeIdentifier(field)}')`)
     .join(', ');
 
   // Note: We don't use oldFieldExtracts because we delete by doc_id
@@ -141,22 +162,22 @@ export function getCreateFTSTriggerSQL(
 
   // INSERT trigger
   triggers.push(`
-    CREATE TRIGGER IF NOT EXISTS "${collectionName}_fts_insert"
-    AFTER INSERT ON "${collectionName}"
+    CREATE TRIGGER IF NOT EXISTS "${safeCollectionName}_fts_insert"
+    AFTER INSERT ON "${safeCollectionName}"
     WHEN NEW.deleted = 0
     BEGIN
-      INSERT INTO "${ftsTableName}" (doc_id, ${config.fields.join(', ')})
+      INSERT INTO "${ftsTableName}" (doc_id, ${safeFields.join(', ')})
       VALUES (NEW.id, ${fieldExtracts});
     END
   `);
 
   // UPDATE trigger - delete old entry and insert new
   triggers.push(`
-    CREATE TRIGGER IF NOT EXISTS "${collectionName}_fts_update"
-    AFTER UPDATE ON "${collectionName}"
+    CREATE TRIGGER IF NOT EXISTS "${safeCollectionName}_fts_update"
+    AFTER UPDATE ON "${safeCollectionName}"
     BEGIN
       DELETE FROM "${ftsTableName}" WHERE doc_id = OLD.id;
-      INSERT INTO "${ftsTableName}" (doc_id, ${config.fields.join(', ')})
+      INSERT INTO "${ftsTableName}" (doc_id, ${safeFields.join(', ')})
       SELECT NEW.id, ${fieldExtracts}
       WHERE NEW.deleted = 0;
     END
@@ -164,8 +185,8 @@ export function getCreateFTSTriggerSQL(
 
   // DELETE trigger
   triggers.push(`
-    CREATE TRIGGER IF NOT EXISTS "${collectionName}_fts_delete"
-    AFTER DELETE ON "${collectionName}"
+    CREATE TRIGGER IF NOT EXISTS "${safeCollectionName}_fts_delete"
+    AFTER DELETE ON "${safeCollectionName}"
     BEGIN
       DELETE FROM "${ftsTableName}" WHERE doc_id = OLD.id;
     END
@@ -177,27 +198,38 @@ export function getCreateFTSTriggerSQL(
 /**
  * Generate SQL to populate FTS table from existing data
  * Call this after creating FTS table if collection already has data
+ * @param collectionName - The collection/table name
+ * @param config - FTS configuration with fields
+ * @returns SQL to populate FTS table from existing documents
  */
 export function getPopulateFTSSQL(
   collectionName: string,
   config: FullTextSearchConfig
 ): string {
   const ftsTableName = getFTSTableName(collectionName);
+  const safeCollectionName = sanitizeIdentifier(collectionName);
+
+  // Sanitize field names
+  const safeFields = config.fields.map(field => sanitizeIdentifier(field));
 
   const fieldExtracts = config.fields
-    .map(field => `json_extract(data, '$.${field}')`)
+    .map(field => `json_extract(data, '$.${sanitizeIdentifier(field)}')`)
     .join(', ');
 
   return `
-    INSERT INTO "${ftsTableName}" (doc_id, ${config.fields.join(', ')})
+    INSERT INTO "${ftsTableName}" (doc_id, ${safeFields.join(', ')})
     SELECT id, ${fieldExtracts}
-    FROM "${collectionName}"
+    FROM "${safeCollectionName}"
     WHERE deleted = 0
   `;
 }
 
 /**
  * Translate a $text query to SQL using FTS5
+ * @param collectionName - The collection/table name
+ * @param textQuery - The text search query
+ * @param config - FTS configuration
+ * @returns SQL fragment and parameters
  */
 export function translateTextQuery(
   collectionName: string,
@@ -208,9 +240,10 @@ export function translateTextQuery(
 
   let searchQuery = textQuery.$search;
 
-  // If a specific field is requested, prefix the query
+  // If a specific field is requested, prefix the query with sanitized field name
   if (textQuery.$field && config.fields.includes(textQuery.$field)) {
-    searchQuery = `${textQuery.$field}:${searchQuery}`;
+    const safeField = sanitizeIdentifier(textQuery.$field);
+    searchQuery = `${safeField}:${searchQuery}`;
   }
 
   // Use FTS5 MATCH operator via subquery
@@ -228,19 +261,36 @@ export function translateTextQuery(
 /**
  * Build a full-text search query with ranking
  * Returns documents sorted by relevance
+ * @param collectionName - The collection/table name
+ * @param searchQuery - The FTS search query
+ * @param config - FTS configuration (used for field weights)
+ * @param options - Query options (limit, offset, includeScore)
+ * @returns SQL query and parameters
  */
 export function buildFTSSearchQuery(
   collectionName: string,
   searchQuery: string,
-  _config: FullTextSearchConfig,
+  config: FullTextSearchConfig,
   options: {
     limit?: number;
     offset?: number;
     includeScore?: boolean;
   } = {}
 ): { sql: string; params: unknown[] } {
-  // Note: _config is available for future extensions (field-specific weights, etc.)
   const ftsTableName = getFTSTableName(collectionName);
+  const safeCollectionName = sanitizeIdentifier(collectionName);
+
+  // Build BM25 weights if configured (column 0 is doc_id which is unweighted)
+  let bm25Args = '';
+  if (config.fieldWeights) {
+    const weights = config.fields.map(field => config.fieldWeights?.[field] ?? 1.0);
+    // First column (doc_id) has weight 0, then each field in order
+    bm25Args = `0, ${weights.join(', ')}`;
+  }
+
+  const bm25Call = bm25Args
+    ? `bm25("${ftsTableName}", ${bm25Args})`
+    : `bm25("${ftsTableName}")`;
 
   let sql: string;
 
@@ -249,8 +299,8 @@ export function buildFTSSearchQuery(
     sql = `
       SELECT
         main.data,
-        bm25("${ftsTableName}") as score
-      FROM "${collectionName}" AS main
+        ${bm25Call} as score
+      FROM "${safeCollectionName}" AS main
       INNER JOIN "${ftsTableName}" ON main.id = "${ftsTableName}".doc_id
       WHERE "${ftsTableName}" MATCH ?
         AND main.deleted = 0
@@ -259,11 +309,11 @@ export function buildFTSSearchQuery(
   } else {
     sql = `
       SELECT main.data
-      FROM "${collectionName}" AS main
+      FROM "${safeCollectionName}" AS main
       INNER JOIN "${ftsTableName}" ON main.id = "${ftsTableName}".doc_id
       WHERE "${ftsTableName}" MATCH ?
         AND main.deleted = 0
-      ORDER BY bm25("${ftsTableName}")
+      ORDER BY ${bm25Call}
     `;
   }
 
@@ -299,14 +349,17 @@ export function getRebuildFTSSQL(
 
 /**
  * Get SQL to drop FTS table and triggers
+ * @param collectionName - The collection/table name
+ * @returns Array of SQL statements to drop FTS table and triggers
  */
 export function getDropFTSSQL(collectionName: string): string[] {
   const ftsTableName = getFTSTableName(collectionName);
+  const safeCollectionName = sanitizeIdentifier(collectionName);
 
   return [
-    `DROP TRIGGER IF EXISTS "${collectionName}_fts_insert"`,
-    `DROP TRIGGER IF EXISTS "${collectionName}_fts_update"`,
-    `DROP TRIGGER IF EXISTS "${collectionName}_fts_delete"`,
+    `DROP TRIGGER IF EXISTS "${safeCollectionName}_fts_insert"`,
+    `DROP TRIGGER IF EXISTS "${safeCollectionName}_fts_update"`,
+    `DROP TRIGGER IF EXISTS "${safeCollectionName}_fts_delete"`,
     `DROP TABLE IF EXISTS "${ftsTableName}"`,
   ];
 }
@@ -332,6 +385,11 @@ export async function isFTSSupported(adapter: SQLiteAdapter): Promise<boolean> {
 /**
  * Highlight search results with markers
  * Uses FTS5's highlight() function
+ * @param collectionName - The collection/table name
+ * @param searchQuery - The FTS search query
+ * @param field - The field to highlight
+ * @param markers - Start and end markers for highlighting
+ * @returns SQL query and parameters
  */
 export function buildHighlightQuery(
   collectionName: string,
@@ -340,11 +398,15 @@ export function buildHighlightQuery(
   markers: { start: string; end: string } = { start: '<b>', end: '</b>' }
 ): { sql: string; params: unknown[] } {
   const ftsTableName = getFTSTableName(collectionName);
+  const safeField = sanitizeIdentifier(field);
+
+  // Determine column index - doc_id is always column 0
+  const columnIndex = safeField === 'doc_id' ? 0 : 1;
 
   const sql = `
     SELECT
       doc_id,
-      highlight("${ftsTableName}", ${field === 'doc_id' ? 0 : 1}, ?, ?) as highlighted
+      highlight("${ftsTableName}", ${columnIndex}, ?, ?) as highlighted
     FROM "${ftsTableName}"
     WHERE "${ftsTableName}" MATCH ?
   `;
@@ -357,6 +419,11 @@ export function buildHighlightQuery(
 
 /**
  * Get snippet of matching text (useful for search result previews)
+ * @param collectionName - The collection/table name
+ * @param searchQuery - The FTS search query
+ * @param field - The field to extract snippet from
+ * @param options - Snippet formatting options
+ * @returns SQL query and parameters
  */
 export function buildSnippetQuery(
   collectionName: string,
@@ -370,6 +437,7 @@ export function buildSnippetQuery(
   } = {}
 ): { sql: string; params: unknown[] } {
   const ftsTableName = getFTSTableName(collectionName);
+  const safeField = sanitizeIdentifier(field);
   const {
     startMarker = '<b>',
     endMarker = '</b>',
@@ -377,10 +445,13 @@ export function buildSnippetQuery(
     maxTokens = 64,
   } = options;
 
+  // Determine column index - doc_id is always column 0
+  const columnIndex = safeField === 'doc_id' ? 0 : 1;
+
   const sql = `
     SELECT
       doc_id,
-      snippet("${ftsTableName}", ${field === 'doc_id' ? 0 : 1}, ?, ?, ?, ?) as snippet
+      snippet("${ftsTableName}", ${columnIndex}, ?, ?, ?, ?) as snippet
     FROM "${ftsTableName}"
     WHERE "${ftsTableName}" MATCH ?
   `;

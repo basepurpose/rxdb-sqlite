@@ -15,6 +15,10 @@ import {
   type TestContext,
   type TestDoc,
 } from '../helpers/index.js';
+import { getFTSTableName } from '../../src/fts/index.js';
+
+// FTS table name for the test collection
+const TEST_FTS_TABLE = getFTSTableName('test-collection');
 
 // Schema with full-text search enabled
 const ftsSchema: RxJsonSchema<RxDocumentData<TestDoc & { title?: string; content?: string }>> = {
@@ -123,7 +127,7 @@ describe('Full-Text Search Tests', () => {
 
       // Check FTS table has the document
       const ftsRows = await ctx.adapter.query<{ doc_id: string }>(
-        `SELECT doc_id FROM "test-collection_fts" WHERE doc_id = ?`,
+        `SELECT doc_id FROM "${TEST_FTS_TABLE}" WHERE doc_id = ?`,
         ['fts-1']
       );
 
@@ -154,7 +158,7 @@ describe('Full-Text Search Tests', () => {
 
       // Check FTS table no longer has the document
       const ftsRows = await ctx.adapter.query<{ doc_id: string }>(
-        `SELECT doc_id FROM "test-collection_fts" WHERE doc_id = ?`,
+        `SELECT doc_id FROM "${TEST_FTS_TABLE}" WHERE doc_id = ?`,
         ['fts-delete']
       );
 
@@ -189,7 +193,7 @@ describe('Full-Text Search Tests', () => {
 
       // Search for new content
       const searchResult = await ctx.adapter.query<{ doc_id: string }>(
-        `SELECT doc_id FROM "test-collection_fts" WHERE "test-collection_fts" MATCH ?`,
+        `SELECT doc_id FROM "${TEST_FTS_TABLE}" WHERE "${TEST_FTS_TABLE}" MATCH ?`,
         ['Updated']
       );
 
@@ -508,13 +512,13 @@ describe('Full-Text Search Tests', () => {
       const newCtx = await createTestInstance({ schema: ftsSchema });
 
       const tables = await newCtx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name = 'test-collection_fts'`,
+        `SELECT name FROM sqlite_master WHERE type='table' AND name = '${TEST_FTS_TABLE}'`,
         []
       );
 
       // The FTS table should be recreated for new instance, but old data should be gone
       const ftsRows = await newCtx.adapter.query<{ doc_id: string }>(
-        `SELECT doc_id FROM "test-collection_fts"`,
+        `SELECT doc_id FROM "${TEST_FTS_TABLE}"`,
         []
       );
 

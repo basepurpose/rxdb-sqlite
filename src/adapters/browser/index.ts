@@ -10,7 +10,7 @@ import type {
   SQLiteExecResult,
   SQLiteStorageOptions,
 } from '../../types/index.js';
-import { BaseSQLiteAdapter, PlatformDetection } from '../interface.js';
+import { BaseSQLiteAdapter, PlatformDetection, wrapAdapterError } from '../interface.js';
 
 // The actual SQLite instance type
 type Sqlite3 = any;
@@ -167,7 +167,7 @@ export class BrowserSQLiteAdapter extends BaseSQLiteAdapter {
       };
     } catch (err) {
       this.logError('SQL execution error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
 
@@ -192,7 +192,7 @@ export class BrowserSQLiteAdapter extends BaseSQLiteAdapter {
       return results;
     } catch (err) {
       this.logError('SQL query error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'query', sql, params, err);
     }
   }
 

@@ -10,6 +10,34 @@
 
 import type { MangoQuery, MangoQuerySelector, RxJsonSchema, RxDocumentData } from 'rxdb';
 import type { SQLiteAdapter } from '../types/index.js';
+import { sanitizeIdentifier } from '../validation.js';
+
+/**
+ * Priority weights for index suggestions
+ * Higher weights indicate more impactful index opportunities
+ */
+const PRIORITY_WEIGHTS = {
+  /** Equality conditions (=, IN) benefit most from indexes */
+  EQUALITY: 30,
+  /** Range conditions (<, >, <=, >=) benefit from indexes */
+  RANGE: 20,
+  /** Sort fields can use indexes to avoid sorting */
+  SORT: 15,
+  /** IN conditions can use indexes but are less selective */
+  IN: 10,
+} as const;
+
+/**
+ * Thresholds for improvement estimation
+ */
+const COVERAGE_THRESHOLDS = {
+  /** High coverage - likely 10x+ improvement */
+  HIGH: 80,
+  /** Medium coverage - likely 2-5x improvement */
+  MEDIUM: 50,
+  /** Low coverage - marginal improvement */
+  LOW: 20,
+} as const;
 
 /**
  * Index suggestion with reasoning
@@ -272,7 +300,10 @@ export function suggestIndexes<T>(
   }
 
   if (optimalColumns.length > 0) {
-    const indexName = `idx_${collectionName}_${optimalColumns.join('_')}`.substring(0, 60);
+    // Sanitize column names to prevent SQL injection
+    const safeColumns = optimalColumns.map(col => sanitizeIdentifier(col));
+    const safeCollectionName = sanitizeIdentifier(collectionName);
+    const indexName = `idx_${safeCollectionName}_${safeColumns.join('_')}`.substring(0, 60);
 
     suggestions.push({
       columns: optimalColumns,
@@ -289,7 +320,8 @@ export function suggestIndexes<T>(
     const uniqueColumns = [...new Set(coveringColumns)].filter(c => !coveredFields.has(c));
 
     if (uniqueColumns.length > 0 && uniqueColumns.length !== optimalColumns.length) {
-      const indexName = `idx_${collectionName}_covering`.substring(0, 60);
+      const safeCollectionName = sanitizeIdentifier(collectionName);
+      const indexName = `idx_${safeCollectionName}_covering`.substring(0, 60);
 
       suggestions.push({
         columns: uniqueColumns,
@@ -340,16 +372,16 @@ function calculatePriority(analysis: QueryAnalysis, columns: string[]): number {
   // Equality matches are high value
   for (const col of columns) {
     if (analysis.equalityFields.includes(col)) {
-      priority += 30;
+      priority += PRIORITY_WEIGHTS.EQUALITY;
     }
     if (analysis.rangeFields.includes(col)) {
-      priority += 20;
+      priority += PRIORITY_WEIGHTS.RANGE;
     }
     if (analysis.sortFields.includes(col)) {
-      priority += 15;
+      priority += PRIORITY_WEIGHTS.SORT;
     }
     if (analysis.inFields.includes(col)) {
-      priority += 10;
+      priority += PRIORITY_WEIGHTS.IN;
     }
   }
 
@@ -359,22 +391,28 @@ function calculatePriority(analysis: QueryAnalysis, columns: string[]): number {
 
 /**
  * Build CREATE INDEX SQL statement
+ * @param collectionName - The collection/table name
+ * @param indexName - The name for the index
+ * @param columns - Column/field names to index
+ * @returns SQL CREATE INDEX statement
  */
 function buildCreateIndexSQL(
   collectionName: string,
   indexName: string,
   columns: string[]
 ): string {
-  // Convert field paths to JSON extract expressions
+  // Sanitize all identifiers to prevent SQL injection
+  const safeCollectionName = sanitizeIdentifier(collectionName);
+  const safeIndexName = sanitizeIdentifier(indexName);
+
+  // Convert field paths to JSON extract expressions with sanitized field names
   const columnExprs = columns.map(col => {
-    if (col.includes('.')) {
-      // Nested path - use json_extract
-      return `json_extract(data, '$.${col}')`;
-    }
-    return `json_extract(data, '$.${col}')`;
+    // Sanitize the field path to prevent injection through field names
+    const safeCol = sanitizeIdentifier(col);
+    return `json_extract(data, '$.${safeCol}')`;
   });
 
-  return `CREATE INDEX IF NOT EXISTS "${indexName}" ON "${collectionName}" (${columnExprs.join(', ')})`;
+  return `CREATE INDEX IF NOT EXISTS "${safeIndexName}" ON "${safeCollectionName}" (${columnExprs.join(', ')})`;
 }
 
 /**
@@ -392,11 +430,11 @@ function estimateImprovement(analysis: QueryAnalysis, columns: string[]): string
 
   coverage = Math.min(coverage, 95);
 
-  if (coverage >= 80) {
+  if (coverage >= COVERAGE_THRESHOLDS.HIGH) {
     return 'High - likely 10x or more faster';
-  } else if (coverage >= 50) {
+  } else if (coverage >= COVERAGE_THRESHOLDS.MEDIUM) {
     return 'Medium - likely 2-5x faster';
-  } else if (coverage >= 20) {
+  } else if (coverage >= COVERAGE_THRESHOLDS.LOW) {
     return 'Low - marginal improvement';
   }
   return 'Minimal';
@@ -505,7 +543,10 @@ export function suggestIndexesFromSchema<T>(
       const stringColumns = columns.filter((c): c is string => typeof c === 'string');
 
       if (stringColumns.length > 0) {
-        const indexName = `idx_${collectionName}_${stringColumns.join('_')}`.substring(0, 60);
+        // Sanitize identifiers for index name construction
+        const safeCollectionName = sanitizeIdentifier(collectionName);
+        const safeColumns = stringColumns.map(col => sanitizeIdentifier(col));
+        const indexName = `idx_${safeCollectionName}_${safeColumns.join('_')}`.substring(0, 60);
 
         suggestions.push({
           columns: stringColumns,
@@ -523,7 +564,9 @@ export function suggestIndexesFromSchema<T>(
 
   for (const field of commonFilterPatterns) {
     if (field in properties) {
-      const indexName = `idx_${collectionName}_${field}`;
+      const safeCollectionName = sanitizeIdentifier(collectionName);
+      const safeField = sanitizeIdentifier(field);
+      const indexName = `idx_${safeCollectionName}_${safeField}`;
 
       suggestions.push({
         columns: [field],

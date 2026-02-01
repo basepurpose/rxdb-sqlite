@@ -14,7 +14,7 @@ import type {
   SQLiteExecResult,
   SQLiteStorageOptions,
 } from '../../types/index.js';
-import { BaseSQLiteAdapter } from '../interface.js';
+import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
 
 // Types for @capacitor-community/sqlite
 type CapacitorSQLitePlugin = any;
@@ -121,7 +121,7 @@ export class CapacitorSQLiteAdapter extends BaseSQLiteAdapter {
       return execResult;
     } catch (err) {
       this.logError('SQL execution error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
 
@@ -147,7 +147,7 @@ export class CapacitorSQLiteAdapter extends BaseSQLiteAdapter {
       return rows as T[];
     } catch (err) {
       this.logError('SQL query error:', err);
-      throw err;
+      throw wrapAdapterError(this.name, 'query', sql, params, err);
     }
   }
 
