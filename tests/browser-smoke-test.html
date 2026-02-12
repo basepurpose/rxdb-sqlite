@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SQLite Adapter Browser Smoke Test</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #1a1a2e;
+      color: #eee;
+    }
+    h1 { color: #00d9ff; margin-bottom: 5px; }
+    .subtitle { color: #888; margin-bottom: 20px; }
+    #output {
+      background: #16213e;
+      border-radius: 8px;
+      padding: 15px;
+      font-size: 14px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      min-height: 200px;
+    }
+    .pass { color: #4ade80; }
+    .fail { color: #f87171; }
+    .info { color: #60a5fa; }
+    .section { color: #fbbf24; font-weight: bold; }
+    .dim { color: #666; }
+    button {
+      background: #00d9ff;
+      color: #000;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 6px;
+      font-size: 16px;
+      cursor: pointer;
+      margin-bottom: 20px;
+    }
+    button:hover { background: #00b8d9; }
+    button:disabled { background: #444; color: #888; cursor: not-allowed; }
+    .summary {
+      margin-top: 20px;
+      padding: 15px;
+      border-radius: 8px;
+      font-size: 18px;
+      font-weight: bold;
+    }
+    .summary.pass { background: #064e3b; }
+    .summary.fail { background: #7f1d1d; }
+    .requirements {
+      background: #1e3a5f;
+      border-radius: 8px;
+      padding: 15px;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+    .requirements h3 { margin-top: 0; color: #60a5fa; }
+    .requirements code { background: #0d2137; padding: 2px 6px; border-radius: 3px; }
+    .error-box {
+      background: #7f1d1d;
+      border-radius: 8px;
+      padding: 15px;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+  <h1>SQLite Adapter Smoke Test</h1>
+  <p class="subtitle">Browser (WASM + OPFS) - Testing Real Adapter</p>
+
+  <div class="requirements">
+    <h3>Before Running</h3>
+    <ol>
+      <li>Build the project: <code>npm run build</code></li>
+      <li>Start the server: <code>npm run test:smoke:browser</code></li>
+      <li>Open: <code>http://localhost:3333/browser-smoke-test.html</code></li>
+    </ol>
+    <p><strong>Note:</strong> This tests your actual <code>src/adapters/browser/index.ts</code> adapter.</p>
+  </div>
+
+  <button id="runBtn" onclick="runTests()">Run Smoke Test</button>
+
+  <div id="output">Click "Run Smoke Test" to begin...</div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "@sqlite.org/sqlite-wasm": "https://esm.sh/@sqlite.org/sqlite-wasm@3.46.0-build1"
+      }
+    }
+  </script>
+
+  <script type="module">
+    // Make runTests available globally
+    window.runTests = runTests;
+
+    const output = document.getElementById('output');
+    const runBtn = document.getElementById('runBtn');
+
+    function log(text, className = '') {
+      const span = document.createElement('span');
+      span.className = className;
+      span.textContent = text + '\n';
+      output.appendChild(span);
+      output.scrollTop = output.scrollHeight;
+    }
+
+    function clear() {
+      output.innerHTML = '';
+    }
+
+    // Test runner
+    async function runTests() {
+      clear();
+      runBtn.disabled = true;
+
+      let adapter;
+
+      try {
+        // Import the real browser adapter from built dist
+        log('Loading browser adapter from dist/esm/...', 'info');
+        const { getBrowserAdapter } = await import('../dist/esm/adapters/browser/index.js');
+        adapter = getBrowserAdapter();
+        log(`Adapter loaded: ${adapter.name}`, 'info');
+      } catch (err) {
+        log('Failed to load adapter!', 'fail');
+        log(`Error: ${err.message}`, 'fail');
+        log('\nMake sure you have built the project:', 'dim');
+        log('  npm run build', 'dim');
+        runBtn.disabled = false;
+        return;
+      }
+
+      const results = [];
+
+      const runTest = async (name, fn) => {
+        const start = performance.now();
+        try {
+          await fn();
+          const duration = performance.now() - start;
+          results.push({ name, passed: true, duration });
+          log(`  ✓ ${name} (${duration.toFixed(1)}ms)`, 'pass');
+        } catch (err) {
+          const duration = performance.now() - start;
+          results.push({ name, passed: false, error: err.message, duration });
+          log(`  ✗ ${name}: ${err.message}`, 'fail');
+        }
+      };
+
+      const assert = (condition, message) => {
+        if (!condition) throw new Error(message);
+      };
+
+      log(`\n▶ Testing adapter: ${adapter.name}`, 'section');
+      log('─'.repeat(50), 'dim');
+
+      // CONNECTION LIFECYCLE
+      log('\n📦 Connection Lifecycle', 'section');
+
+      await runTest('isOpen returns false before open', async () => {
+        assert(adapter.isOpen() === false, 'Expected isOpen to be false');
+      });
+
+      await runTest('getDatabaseName returns null before open', async () => {
+        assert(adapter.getDatabaseName() === null, 'Expected null database name');
+      });
+
+      await runTest('open succeeds', async () => {
+        await adapter.open(`smoke-test-${Date.now()}`, {
+          debug: true,
+          browser: { useOPFS: true }
+        });
+      });
+
+      await runTest('isOpen returns true after open', async () => {
+        assert(adapter.isOpen() === true, 'Expected isOpen to be true');
+      });
+
+      await runTest('getDatabaseName returns name after open', async () => {
+        const name = adapter.getDatabaseName();
+        assert(name !== null && name.includes('smoke-test'), `Expected database name, got: ${name}`);
+      });
+
+      // BASIC SQL OPERATIONS
+      log('\n📝 Basic SQL Operations', 'section');
+
+      await runTest('exec: CREATE TABLE', async () => {
+        await adapter.exec(`
+          CREATE TABLE IF NOT EXISTS test_items (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            value INTEGER,
+            data TEXT
+          )
+        `);
+      });
+
+      await runTest('exec: INSERT with params', async () => {
+        const result = await adapter.exec(
+          'INSERT INTO test_items (id, name, value) VALUES (?, ?, ?)',
+          ['item-1', 'Test Item', 42]
+        );
+        assert(result.rowsAffected === 1, `Expected 1 row affected, got ${result.rowsAffected}`);
+      });
+
+      await runTest('query: SELECT returns array', async () => {
+        const rows = await adapter.query(
+          'SELECT id, name FROM test_items WHERE id = ?',
+          ['item-1']
+        );
+        assert(Array.isArray(rows), 'Expected array result');
+        assert(rows.length === 1, `Expected 1 row, got ${rows.length}`);
+        assert(rows[0].id === 'item-1', `Expected id 'item-1', got '${rows[0].id}'`);
+        assert(rows[0].name === 'Test Item', `Expected name 'Test Item', got '${rows[0].name}'`);
+      });
+
+      await runTest('query: SELECT returns empty array for no results', async () => {
+        const rows = await adapter.query('SELECT * FROM test_items WHERE id = ?', ['nonexistent']);
+        assert(Array.isArray(rows), 'Expected array result');
+        assert(rows.length === 0, `Expected 0 rows, got ${rows.length}`);
+      });
+
+      await runTest('exec: UPDATE with rowsAffected', async () => {
+        const result = await adapter.exec(
+          'UPDATE test_items SET value = ? WHERE id = ?',
+          [100, 'item-1']
+        );
+        assert(result.rowsAffected === 1, `Expected 1 row affected, got ${result.rowsAffected}`);
+      });
+
+      await runTest('exec: DELETE with rowsAffected', async () => {
+        await adapter.exec('INSERT INTO test_items (id, name) VALUES (?, ?)', ['to-delete', 'Delete Me']);
+        const result = await adapter.exec('DELETE FROM test_items WHERE id = ?', ['to-delete']);
+        assert(result.rowsAffected === 1, `Expected 1 row affected, got ${result.rowsAffected}`);
+      });
+
+      // DATA TYPES
+      log('\n🔢 Data Types', 'section');
+
+      await runTest('handles NULL values', async () => {
+        await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['null-test', 'Null', null]);
+        const [row] = await adapter.query('SELECT data FROM test_items WHERE id = ?', ['null-test']);
+        assert(row.data === null, `Expected null, got ${row.data}`);
+      });
+
+      await runTest('handles integer values', async () => {
+        await adapter.exec('INSERT INTO test_items (id, name, value) VALUES (?, ?, ?)', ['int-test', 'Int', 12345]);
+        const [row] = await adapter.query('SELECT value FROM test_items WHERE id = ?', ['int-test']);
+        assert(row.value === 12345, `Expected 12345, got ${row.value}`);
+      });
+
+      await runTest('handles float values', async () => {
+        await adapter.exec('CREATE TABLE IF NOT EXISTS float_test (id TEXT, val REAL)');
+        await adapter.exec('INSERT INTO float_test VALUES (?, ?)', ['f1', 3.14159]);
+        const [row] = await adapter.query('SELECT val FROM float_test WHERE id = ?', ['f1']);
+        assert(Math.abs(row.val - 3.14159) < 0.0001, `Expected ~3.14159, got ${row.val}`);
+      });
+
+      await runTest('handles text with special characters', async () => {
+        const special = "Test's \"quoted\" value\nwith\tnewlines & symbols: < > © ™";
+        await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['special', 'Special', special]);
+        const [row] = await adapter.query('SELECT data FROM test_items WHERE id = ?', ['special']);
+        assert(row.data === special, 'Special characters not preserved');
+      });
+
+      await runTest('handles JSON in TEXT column', async () => {
+        const json = JSON.stringify({ foo: 'bar', nested: { arr: [1, 2, 3] } });
+        await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['json-test', 'JSON', json]);
+        const [row] = await adapter.query('SELECT data FROM test_items WHERE id = ?', ['json-test']);
+        const parsed = JSON.parse(row.data);
+        assert(parsed.foo === 'bar', 'JSON not preserved correctly');
+        assert(parsed.nested.arr.length === 3, 'Nested JSON not preserved');
+      });
+
+      await runTest('handles large text (100KB)', async () => {
+        const largeText = 'X'.repeat(100000);
+        await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['large', 'Large', largeText]);
+        const [row] = await adapter.query('SELECT data FROM test_items WHERE id = ?', ['large']);
+        assert(row.data.length === 100000, `Expected 100000 chars, got ${row.data.length}`);
+      });
+
+      // TRANSACTIONS
+      log('\n🔄 Transactions', 'section');
+
+      await runTest('transaction commits on success', async () => {
+        await adapter.transaction(async () => {
+          await adapter.exec('INSERT INTO test_items (id, name) VALUES (?, ?)', ['tx-commit', 'TX']);
+        });
+        const [row] = await adapter.query('SELECT id FROM test_items WHERE id = ?', ['tx-commit']);
+        assert(row !== undefined, 'Transaction should have committed');
+      });
+
+      await runTest('transaction rolls back on error', async () => {
+        try {
+          await adapter.transaction(async () => {
+            await adapter.exec('INSERT INTO test_items (id, name) VALUES (?, ?)', ['tx-rollback', 'TX']);
+            throw new Error('Intentional rollback');
+          });
+        } catch {}
+        const rows = await adapter.query('SELECT id FROM test_items WHERE id = ?', ['tx-rollback']);
+        assert(rows.length === 0, 'Transaction should have rolled back');
+      });
+
+      await runTest('transaction returns value', async () => {
+        const result = await adapter.transaction(async () => {
+          await adapter.exec('INSERT INTO test_items (id, name, value) VALUES (?, ?, ?)', ['tx-return', 'TX', 999]);
+          const [row] = await adapter.query('SELECT value FROM test_items WHERE id = ?', ['tx-return']);
+          return row.value;
+        });
+        assert(result === 999, `Expected 999, got ${result}`);
+      });
+
+      // ERROR HANDLING
+      log('\n⚠️ Error Handling', 'section');
+
+      await runTest('exec throws on invalid SQL', async () => {
+        try {
+          await adapter.exec('INVALID SQL SYNTAX HERE');
+          throw new Error('Should have thrown');
+        } catch (err) {
+          assert(!err.message.includes('Should have thrown'), 'Expected SQL error');
+        }
+      });
+
+      await runTest('query throws on nonexistent table', async () => {
+        try {
+          await adapter.query('SELECT * FROM nonexistent_table_xyz_123');
+          throw new Error('Should have thrown');
+        } catch (err) {
+          assert(!err.message.includes('Should have thrown'), 'Expected SQL error');
+        }
+      });
+
+      // CAPABILITIES
+      log('\n🔧 Capabilities', 'section');
+
+      await runTest('supportsRegexp returns boolean', async () => {
+        const result = adapter.supportsRegexp();
+        assert(typeof result === 'boolean', `Expected boolean, got ${typeof result}`);
+        log(`     → supportsRegexp: ${result}`, 'dim');
+      });
+
+      await runTest('supportsNestedTransactions returns boolean', async () => {
+        const result = adapter.supportsNestedTransactions();
+        assert(typeof result === 'boolean', `Expected boolean, got ${typeof result}`);
+        log(`     → supportsNestedTransactions: ${result}`, 'dim');
+      });
+
+      // If REGEXP is supported, test it
+      if (adapter.supportsRegexp()) {
+        await runTest('REGEXP function works', async () => {
+          await adapter.exec('INSERT INTO test_items (id, name) VALUES (?, ?)', ['regex-test', 'Hello World']);
+          const rows = await adapter.query(
+            "SELECT id FROM test_items WHERE name REGEXP ?",
+            ['^Hello']
+          );
+          assert(rows.length >= 1, 'REGEXP should match');
+        });
+      }
+
+      // CLEANUP
+      log('\n🧹 Cleanup', 'section');
+
+      await runTest('close succeeds', async () => {
+        await adapter.close();
+      });
+
+      await runTest('isOpen returns false after close', async () => {
+        assert(adapter.isOpen() === false, 'Expected isOpen to be false');
+      });
+
+      await runTest('close is idempotent', async () => {
+        await adapter.close();
+        await adapter.close();
+      });
+
+      // SUMMARY
+      const passed = results.filter(r => r.passed).length;
+      const failed = results.filter(r => !r.passed).length;
+      const total = results.length;
+      const allPassed = failed === 0;
+
+      log('\n' + '═'.repeat(50), 'dim');
+
+      const summaryDiv = document.createElement('div');
+      summaryDiv.className = `summary ${allPassed ? 'pass' : 'fail'}`;
+      summaryDiv.textContent = `${allPassed ? '✅' : '❌'} ${passed}/${total} tests passed`;
+      output.appendChild(summaryDiv);
+
+      if (failed > 0) {
+        log('\nFailed tests:', 'fail');
+        results.filter(r => !r.passed).forEach(r => {
+          log(`  • ${r.name}: ${r.error}`, 'fail');
+        });
+      }
+
+      runBtn.disabled = false;
+    }
+  </script>
+</body>
+</html>
