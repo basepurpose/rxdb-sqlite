@@ -406,7 +406,7 @@ describe('Attachment Tests', () => {
 
       // Get the inserted document to use as previous
       const docs = await ctx.instance.findDocumentsById(['update-bulk-attach'], false);
-      const previousDoc = docs[0];
+      const previousDoc = docs[0]!;
 
       // Update with new attachment data
       const updatedDocData = {
@@ -461,7 +461,7 @@ describe('Attachment Tests', () => {
 
       // Get the inserted document
       const docs = await ctx.instance.findDocumentsById(['remove-bulk-attach'], false);
-      const previousDoc = docs[0];
+      const previousDoc = docs[0]!;
 
       // Update document without the attachment
       const updatedDocData = {
@@ -499,7 +499,7 @@ describe('Attachment Tests', () => {
 
       // Get document
       const docs = await ctx.instance.findDocumentsById(['add-attach'], false);
-      const previousDoc = docs[0];
+      const previousDoc = docs[0]!;
 
       // Add attachment
       const updatedDocData = {
@@ -554,7 +554,7 @@ describe('Attachment Tests', () => {
 
       await ctx.instance.bulkWrite([{ document: initialDocData as any }], 'test');
       const docs = await ctx.instance.findDocumentsById(['mixed-attach'], false);
-      const previousDoc = docs[0];
+      const previousDoc = docs[0]!;
 
       // Update: keep one (update it), remove one, add one
       const updatedDocData = {

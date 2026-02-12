@@ -8,7 +8,6 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { firstValueFrom, take, toArray, timeout } from 'rxjs';
 import type { RxStorageChangeEvent, RxDocumentData } from 'rxdb';
 import {
   createTestInstance,
@@ -16,7 +15,6 @@ import {
   createInsertRow,
   createUpdateRow,
   createDeleteRow,
-  assertNoErrors,
   resetDocCounter,
   type TestContext,
   type TestDoc,
@@ -86,7 +84,7 @@ describe('Change Stream Tests', () => {
       expect(events[0]!.operation).toBe('UPDATE');
       expect(events[0]!.documentId).toBe('update-event');
       expect(events[0]!.documentData.name).toBe('Updated');
-      expect(events[0]!.previousDocumentData.name).toBe('Original');
+      expect(events[0]!.previousDocumentData!.name).toBe('Original');
     });
 
     test('emits DELETE event on document deletion', async () => {
@@ -112,7 +110,7 @@ describe('Change Stream Tests', () => {
       expect(events[0]!.operation).toBe('DELETE');
       expect(events[0]!.documentId).toBe('delete-event');
       expect(events[0]!.documentData._deleted).toBe(true);
-      expect(events[0]!.previousDocumentData._deleted).toBe(false);
+      expect(events[0]!.previousDocumentData!._deleted).toBe(false);
     });
 
     test('emits multiple events for bulk write', async () => {

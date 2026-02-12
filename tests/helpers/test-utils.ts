@@ -5,12 +5,13 @@
  * and common test assertions.
  */
 
-import type { RxJsonSchema, RxDocumentData, BulkWriteRow } from 'rxdb';
+import type { RxJsonSchema, RxDocumentData, BulkWriteRow, PreparedQuery, FilledMangoQuery, RxQueryPlan } from 'rxdb';
 import { createRealSQLiteAdapter, type RealSQLiteAdapter } from './real-sqlite-adapter.js';
 import {
   RxStorageInstanceSQLite,
   createSQLiteStorageInstance,
 } from '../../src/rx-storage-instance-sqlite.js';
+import { randomCouchString } from 'rxdb/plugins/core';
 
 // ============================================
 // Test Schema Definitions
@@ -122,6 +123,7 @@ export async function createTestInstance(
       options: {} as any,
       devMode: true,
       multiInstance: false,
+      databaseInstanceToken: randomCouchString(10),
     },
     adapter
   );
@@ -145,15 +147,17 @@ let docCounter = 0;
  */
 export function generateTestDoc(overrides: Partial<TestDoc> = {}): TestDoc {
   docCounter++;
-  return {
+  const doc: TestDoc = {
     id: overrides.id ?? `doc-${docCounter}-${Date.now()}`,
     name: overrides.name ?? `Test User ${docCounter}`,
     age: overrides.age ?? 25 + (docCounter % 50),
     status: overrides.status ?? 'active',
-    email: overrides.email,
-    tags: overrides.tags,
-    metadata: overrides.metadata,
   };
+  // Only add optional properties if they're defined
+  if (overrides.email !== undefined) doc.email = overrides.email;
+  if (overrides.tags !== undefined) doc.tags = overrides.tags;
+  if (overrides.metadata !== undefined) doc.metadata = overrides.metadata;
+  return doc;
 }
 
 /**
@@ -281,26 +285,60 @@ export function assertDocumentsMatch(
 // ============================================
 
 /**
- * Create a prepared query object for testing
+ * Default query plan for testing - satisfies RxQueryPlan interface
  */
-export function createPreparedQuery(
+export const DEFAULT_QUERY_PLAN: RxQueryPlan = {
+  index: [],
+  startKeys: [],
+  endKeys: [],
+  inclusiveEnd: true,
+  inclusiveStart: true,
+  sortSatisfiedByIndex: false,
+  selectorSatisfiedByIndex: false,
+};
+
+/**
+ * Create a prepared query object for testing
+ * This creates a minimal valid PreparedQuery that satisfies RxDB's type requirements
+ */
+export function createPreparedQuery<RxDocType = TestDoc>(
   selector: Record<string, unknown>,
   options: {
     sort?: Array<{ [key: string]: 'asc' | 'desc' }>;
     limit?: number;
     skip?: number;
   } = {}
-): any {
+): PreparedQuery<RxDocType> {
   return {
     query: {
       selector,
-      sort: options.sort,
+      sort: options.sort ?? [],
+      skip: options.skip ?? 0,
       limit: options.limit,
-      skip: options.skip,
-    },
-    queryPlan: {
-      index: [],
-    },
+    } as FilledMangoQuery<RxDocType>,
+    queryPlan: DEFAULT_QUERY_PLAN,
+  };
+}
+
+/**
+ * Shorthand to create a test query - for use in tests where we don't care about full typing
+ * Use this when you just need { query: {...}, queryPlan: {...} }
+ */
+export function testQuery(
+  selector: Record<string, unknown>,
+  options: { sort?: Array<Record<string, 'asc' | 'desc'>>; limit?: number; skip?: number } = {}
+): PreparedQuery<any> {
+  const query: FilledMangoQuery<any> = {
+    selector: selector as any,
+    sort: options.sort ?? [],
+    skip: options.skip ?? 0,
+  };
+  if (options.limit !== undefined) {
+    query.limit = options.limit;
+  }
+  return {
+    query,
+    queryPlan: DEFAULT_QUERY_PLAN,
   };
 }
 

@@ -3,6 +3,14 @@
  *
  * The main RxStorage factory for SQLite.
  * This creates and manages storage instances for RxDB collections.
+ *
+ * IMPORTANT: This main entry point does NOT include any platform-specific adapters.
+ * You must either:
+ * 1. Pass an adapter explicitly via the `adapter` option
+ * 2. Use a platform-specific entry point like `@basepurpose/rxdb-sqlite/react-native`
+ *
+ * This design ensures bundlers (especially Metro for React Native) don't include
+ * unused platform adapters in your bundle.
  */
 
 import type {
@@ -22,7 +30,6 @@ import {
   RxStorageInstanceSQLite,
   createSQLiteStorageInstance,
 } from './rx-storage-instance-sqlite.js';
-import { PlatformDetection } from './adapters/interface.js';
 
 /**
  * Shared database connections per database name
@@ -120,120 +127,57 @@ export class RxStorageSQLite
 }
 
 /**
- * Get the appropriate adapter factory for the current platform
- * Auto-detects the platform and returns the corresponding adapter factory
- */
-async function getDefaultAdapterFactory(): Promise<SQLiteAdapterFactory> {
-  const platform = PlatformDetection.detectPlatform();
-
-  switch (platform) {
-    case 'capacitor': {
-      const { getCapacitorAdapter } = await import('./adapters/capacitor/index.js');
-      return getCapacitorAdapter;
-    }
-    case 'tauri': {
-      const { getTauriAdapter } = await import('./adapters/tauri/index.js');
-      return getTauriAdapter;
-    }
-    case 'electron': {
-      const { getElectronAdapter } = await import('./adapters/electron/index.js');
-      return getElectronAdapter;
-    }
-    case 'bun': {
-      const { getBunAdapter } = await import('./adapters/bun/index.js');
-      return getBunAdapter;
-    }
-    case 'react-native': {
-      const { getReactNativeAdapter } = await import('./adapters/react-native/index.js');
-      return getReactNativeAdapter;
-    }
-    case 'browser': {
-      const { getBrowserAdapter } = await import('./adapters/browser/index.js');
-      return getBrowserAdapter;
-    }
-    case 'node': {
-      const { getNodeAdapter } = await import('./adapters/node/index.js');
-      return getNodeAdapter;
-    }
-    default: {
-      const supportedPlatforms = [
-        'browser', 'capacitor', 'tauri', 'node', 'bun', 'electron', 'react-native'
-      ];
-      throw new Error(
-        `[SQLITE_NO_ADAPTER] No SQLite adapter available for platform: "${platform}". ` +
-        `Supported platforms: ${supportedPlatforms.join(', ')}. ` +
-        'Please either: (1) Use a supported platform, or (2) Specify a custom adapter explicitly via the "adapter" option.'
-      );
-    }
-  }
-}
-
-/**
  * Create an RxStorage instance for SQLite
  *
- * @example
- * ```typescript
- * import { createRxDatabase } from 'rxdb';
- * import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite';
+ * IMPORTANT: You must provide an adapter. Use platform-specific imports:
  *
- * const db = await createRxDatabase({
- *   name: 'mydb',
- *   storage: getRxStorageSQLite()
+ * @example React Native
+ * ```typescript
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/react-native';
+ * const storage = getRxStorageSQLite();
+ * ```
+ *
+ * @example Browser
+ * ```typescript
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/browser';
+ * const storage = getRxStorageSQLite();
+ * ```
+ *
+ * @example With explicit adapter
+ * ```typescript
+ * import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite';
+ * import { getReactNativeAdapter } from '@basepurpose/rxdb-sqlite/react-native';
+ *
+ * const storage = getRxStorageSQLiteCommunity({
+ *   adapter: getReactNativeAdapter,
  * });
  * ```
  */
 export function getRxStorageSQLiteCommunity(
   options: SQLiteStorageOptions & {
     /**
-     * Custom adapter factory. If not provided, auto-detects based on platform.
+     * Adapter factory function. REQUIRED.
+     * Import from a platform-specific entry point like:
+     * - `@basepurpose/rxdb-sqlite/react-native`
+     * - `@basepurpose/rxdb-sqlite/browser`
+     * - `@basepurpose/rxdb-sqlite/node`
+     * etc.
      */
-    adapter?: SQLiteAdapterFactory;
-  } = {}
+    adapter: SQLiteAdapterFactory;
+  }
 ): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
-  const { adapter: customAdapter, ...storageOptions } = options;
+  const { adapter, ...storageOptions } = options;
 
-  if (customAdapter) {
-    return new RxStorageSQLite(customAdapter, storageOptions);
+  if (!adapter) {
+    throw new Error(
+      '[SQLITE_NO_ADAPTER] You must provide an adapter. ' +
+      'Either use a platform-specific import like `@basepurpose/rxdb-sqlite/react-native`, ' +
+      'or pass an adapter explicitly via the `adapter` option. ' +
+      'See documentation for examples.'
+    );
   }
 
-  // Return a lazy-initialized storage that auto-detects the platform
-  return new LazyRxStorageSQLite(storageOptions);
-}
-
-/**
- * Lazy-initialized storage that auto-detects platform on first use
- * Uses a single initialization promise to prevent race conditions
- */
-class LazyRxStorageSQLite
-  implements RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions>
-{
-  public readonly name = 'sqlite';
-  public readonly rxdbVersion = RXDB_VERSION;
-
-  private _initPromise: Promise<RxStorageSQLite> | null = null;
-
-  constructor(private readonly options: SQLiteStorageOptions) {}
-
-  /**
-   * Ensure the storage is initialized exactly once.
-   * Multiple concurrent calls will all await the same promise.
-   */
-  private _ensureInitialized(): Promise<RxStorageSQLite> {
-    if (!this._initPromise) {
-      this._initPromise = (async () => {
-        const adapterFactory = await getDefaultAdapterFactory();
-        return new RxStorageSQLite(adapterFactory, this.options);
-      })();
-    }
-    return this._initPromise;
-  }
-
-  async createStorageInstance<RxDocType>(
-    params: RxStorageInstanceCreationParams<RxDocType, SQLiteInstanceCreationOptions>
-  ): Promise<RxStorageInstanceSQLite<RxDocType>> {
-    const storage = await this._ensureInitialized();
-    return storage.createStorageInstance(params);
-  }
+  return new RxStorageSQLite(adapter, storageOptions);
 }
 
 /**

@@ -12,10 +12,26 @@ import {
   createInsertRow,
   assertNoErrors,
   resetDocCounter,
+  DEFAULT_QUERY_PLAN,
   type TestContext,
   type TestDoc,
 } from '../helpers/index.js';
 import { getFTSTableName } from '../../src/fts/index.js';
+
+/**
+ * Helper to create FTS queries with $text selector
+ * Since $text is a custom extension, we need to cast
+ */
+function ftsQuery(textSearch: string | { $search: string; $field?: string }, additionalSelector?: Record<string, unknown>) {
+  return {
+    query: {
+      selector: { $text: textSearch, ...additionalSelector } as any,
+      sort: [],
+      skip: 0,
+    },
+    queryPlan: DEFAULT_QUERY_PLAN,
+  };
+}
 
 // FTS table name for the test collection
 const TEST_FTS_TABLE = getFTSTableName('test-collection');
@@ -245,10 +261,7 @@ describe('Full-Text Search Tests', () => {
     });
 
     test('$text query with simple string', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: 'JavaScript' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('JavaScript'));
 
       expect(result.documents.length).toBe(3); // doc-1, doc-2, doc-5
       const ids = result.documents.map(d => d.id);
@@ -258,45 +271,28 @@ describe('Full-Text Search Tests', () => {
     });
 
     test('$text query with $search', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: { $search: 'Python' } } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery({ $search: 'Python' }));
 
       expect(result.documents.length).toBe(1);
       expect(result.documents[0]!.id).toBe('doc-3');
     });
 
     test('$text query with phrase', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: { $search: '"database fundamentals"' } } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery({ $search: '"database fundamentals"' }));
 
       expect(result.documents.length).toBe(1);
       expect(result.documents[0]!.id).toBe('doc-4');
     });
 
     test('$text query with field prefix', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: { $search: 'Tutorial', $field: 'title' } } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery({ $search: 'Tutorial', $field: 'title' }));
 
       expect(result.documents.length).toBe(1);
       expect(result.documents[0]!.id).toBe('doc-1');
     });
 
     test('$text query combined with other conditions', async () => {
-      const result = await ctx.instance.query({
-        query: {
-          selector: {
-            $text: 'programming',
-            status: 'active',
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('programming', { status: 'active' }));
 
       // Should find docs with "programming" and status "active"
       expect(result.documents.length).toBeGreaterThan(0);
@@ -306,29 +302,20 @@ describe('Full-Text Search Tests', () => {
     });
 
     test('$text query with prefix search', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: 'Java*' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('Java*'));
 
       // Should match JavaScript
       expect(result.documents.length).toBeGreaterThanOrEqual(3);
     });
 
     test('$text query with boolean operators', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: 'JavaScript OR Python' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('JavaScript OR Python'));
 
       expect(result.documents.length).toBeGreaterThanOrEqual(3);
     });
 
     test('$text query with NOT operator', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: 'programming NOT Python' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('programming NOT Python'));
 
       // Should find programming docs but not Python
       const ids = result.documents.map(d => d.id);
@@ -336,10 +323,7 @@ describe('Full-Text Search Tests', () => {
     });
 
     test('$text query returns empty for no matches', async () => {
-      const result = await ctx.instance.query({
-        query: { selector: { $text: 'NonexistentTerm12345' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('NonexistentTerm12345'));
 
       expect(result.documents.length).toBe(0);
     });
@@ -365,24 +349,13 @@ describe('Full-Text Search Tests', () => {
     });
 
     test('count with $text query', async () => {
-      const result = await ctx.instance.count({
-        query: { selector: { $text: 'JavaScript' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.count(ftsQuery('JavaScript'));
 
       expect(result.count).toBe(5);
     });
 
     test('count with $text and other conditions', async () => {
-      const result = await ctx.instance.count({
-        query: {
-          selector: {
-            $text: 'Article',
-            status: 'active',
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.count(ftsQuery('Article', { status: 'active' }));
 
       expect(result.count).toBeGreaterThan(0);
     });
@@ -397,12 +370,7 @@ describe('Full-Text Search Tests', () => {
       ctx = await createTestInstance({ schema: ftsSchema });
 
       // This should throw or return empty
-      await expect(
-        ctx.instance.query({
-          query: { selector: { $text: '' } },
-          queryPlan: { index: [] },
-        })
-      ).rejects.toThrow();
+      await expect(ctx.instance.query(ftsQuery(''))).rejects.toThrow();
     });
 
     test('handles special characters in search', async () => {
@@ -417,10 +385,7 @@ describe('Full-Text Search Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       // FTS5 handles special chars differently
-      const result = await ctx.instance.query({
-        query: { selector: { $text: 'programming' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('programming'));
 
       expect(result.documents.length).toBeGreaterThan(0);
     });
@@ -436,10 +401,7 @@ describe('Full-Text Search Tests', () => {
 
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
-      const result = await ctx.instance.query({
-        query: { selector: { $text: '日本語' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(ftsQuery('日本語'));
 
       expect(result.documents.length).toBe(1);
     });
@@ -479,10 +441,7 @@ describe('Full-Text Search Tests', () => {
 
       // Time FTS query
       const ftsStart = performance.now();
-      const ftsResult = await ctx.instance.query({
-        query: { selector: { $text: 'JavaScript' } },
-        queryPlan: { index: [] },
-      });
+      const ftsResult = await ctx.instance.query(ftsQuery('JavaScript'));
       const ftsDuration = performance.now() - ftsStart;
 
       expect(ftsResult.documents.length).toBe(50);
@@ -510,11 +469,6 @@ describe('Full-Text Search Tests', () => {
 
       // Check FTS table is gone (need new adapter since instance is closed)
       const newCtx = await createTestInstance({ schema: ftsSchema });
-
-      const tables = await newCtx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name = '${TEST_FTS_TABLE}'`,
-        []
-      );
 
       // The FTS table should be recreated for new instance, but old data should be gone
       const ftsRows = await newCtx.adapter.query<{ doc_id: string }>(

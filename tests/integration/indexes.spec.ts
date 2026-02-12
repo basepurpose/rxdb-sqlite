@@ -13,6 +13,7 @@ import {
   createInsertRow,
   assertNoErrors,
   resetDocCounter,
+  testQuery,
   type TestContext,
   type TestDoc,
 } from '../helpers/index.js';
@@ -126,10 +127,7 @@ describe('Index Tests', () => {
 
       // Query on indexed field (status)
       const startTime = performance.now();
-      const result = await ctx.instance.query({
-        query: { selector: { status: 'active' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({ status: 'active' }));
       const duration = performance.now() - startTime;
 
       expect(result.documents.length).toBe(334); // ~1/3 of 1000
@@ -148,10 +146,7 @@ describe('Index Tests', () => {
 
       // Query on compound index (status + age)
       const startTime = performance.now();
-      const result = await ctx.instance.query({
-        query: { selector: { status: 'active', age: { $gte: 50 } } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({ status: 'active', age: { $gte: 50 } }));
       const duration = performance.now() - startTime;
 
       expect(result.documents.length).toBeGreaterThan(0);
@@ -174,6 +169,8 @@ describe('Index Tests', () => {
           name: { type: 'string' },
           age: { type: 'number' },
           status: { type: 'string', enum: ['active', 'inactive', 'pending'] },
+          email: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
           metadata: {
             type: 'object',
             properties: {
@@ -213,6 +210,8 @@ describe('Index Tests', () => {
           name: { type: 'string' },
           age: { type: 'number' },
           status: { type: 'string', enum: ['active', 'inactive', 'pending'] },
+          email: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
           metadata: {
             type: 'object',
             properties: {
@@ -244,10 +243,7 @@ describe('Index Tests', () => {
       }
 
       // Query on nested field
-      const result = await ctx.instance.query({
-        query: { selector: { 'metadata.createdBy': 'user-5' } },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({ 'metadata.createdBy': 'user-5' }));
 
       expect(result.documents.length).toBe(10);
       expect(result.documents.every((d) => d.metadata?.createdBy === 'user-5')).toBe(true);
@@ -292,10 +288,7 @@ describe('Index Tests', () => {
 
       // Query for non-deleted (uses index)
       const startTime = performance.now();
-      const result = await ctx.instance.query({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({}));
       const duration = performance.now() - startTime;
 
       expect(result.documents.length).toBe(100);
@@ -318,6 +311,9 @@ describe('Index Tests', () => {
           name: { type: 'string' },
           age: { type: 'number' },
           status: { type: 'string', enum: ['active', 'inactive', 'pending'] },
+          email: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
+          metadata: { type: 'object', properties: { createdBy: { type: 'string' }, version: { type: 'number' } } },
           _deleted: { type: 'boolean' },
           _rev: { type: 'string' },
           _meta: { type: 'object', properties: { lwt: { type: 'number' } } },

@@ -13,10 +13,8 @@ import {
   createTestInstance,
   generateTestDoc,
   createInsertRow,
-  assertNoErrors,
   resetDocCounter,
   type TestContext,
-  type TestDoc,
 } from '../helpers/index.js';
 
 describe('Edge Case Tests', () => {

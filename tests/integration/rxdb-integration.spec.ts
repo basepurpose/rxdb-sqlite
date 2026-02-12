@@ -401,7 +401,7 @@ describe('RxDB Integration Tests', () => {
     });
 
     test('handles special characters in data', async () => {
-      const doc = await collection.insert({
+      await collection.insert({
         id: 'special-chars',
         name: "Hero's \"Special\" Name",
         color: 'blue\nwith\ttabs',
@@ -416,7 +416,7 @@ describe('RxDB Integration Tests', () => {
     });
 
     test('handles unicode names', async () => {
-      const doc = await collection.insert({
+      await collection.insert({
         id: 'unicode-hero',
         name: '超级英雄',
         color: '蓝色',
@@ -431,7 +431,7 @@ describe('RxDB Integration Tests', () => {
 
     test('handles large skill arrays', async () => {
       const skills = Array.from({ length: 100 }, (_, i) => `skill-${i}`);
-      const doc = await collection.insert({
+      await collection.insert({
         id: 'many-skills',
         name: 'Skilled Hero',
         color: 'gold',

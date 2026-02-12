@@ -12,7 +12,6 @@ import {
   createInsertRow,
   createUpdateRow,
   createDeleteRow,
-  assertNoErrors,
   resetDocCounter,
   wait,
   type TestContext,

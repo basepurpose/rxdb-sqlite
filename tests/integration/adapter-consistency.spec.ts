@@ -13,6 +13,7 @@ import {
   createInsertRow,
   assertNoErrors,
   resetDocCounter,
+  testQuery,
   type TestContext,
 } from '../helpers/index.js';
 import { createRealSQLiteAdapter } from '../helpers/real-sqlite-adapter.js';
@@ -440,7 +441,8 @@ describe('Adapter Consistency Tests', () => {
     test('handles null parameters', async () => {
       ctx = await createTestInstance();
 
-      const doc = generateTestDoc({ email: undefined });
+      // Don't pass email at all - let it be absent from the document
+      const doc = generateTestDoc();
       const result = await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
       assertNoErrors(result);
 
@@ -458,10 +460,7 @@ describe('Adapter Consistency Tests', () => {
       assertNoErrors(result);
 
       // Query for non-deleted documents (uses boolean internally)
-      const queryResult = await ctx.instance.query({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const queryResult = await ctx.instance.query(testQuery({}));
       expect(queryResult.documents.length).toBe(1);
     });
 

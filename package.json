@@ -58,6 +58,16 @@
       "import": "./dist/esm/adapters/bun/index.js",
       "require": "./dist/cjs/adapters/bun/index.js",
       "types": "./dist/types/adapters/bun/index.d.ts"
+    },
+    "./react-native": {
+      "import": "./dist/esm/adapters/react-native/index.js",
+      "require": "./dist/cjs/adapters/react-native/index.js",
+      "types": "./dist/types/adapters/react-native/index.d.ts"
+    },
+    "./electron": {
+      "import": "./dist/esm/adapters/electron/index.js",
+      "require": "./dist/cjs/adapters/electron/index.js",
+      "types": "./dist/types/adapters/electron/index.d.ts"
     }
   },
   "files": [

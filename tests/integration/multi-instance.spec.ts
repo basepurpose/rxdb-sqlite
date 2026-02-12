@@ -6,7 +6,8 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { RxStorageSQLite, closeAllSQLiteConnections, isDatabaseOpen } from '../../src/rx-storage-sqlite.js';
+import { randomCouchString } from 'rxdb/plugins/core';
+import { closeAllSQLiteConnections } from '../../src/rx-storage-sqlite.js';
 import { createSQLiteStorageInstance } from '../../src/rx-storage-instance-sqlite.js';
 import { createRealSQLiteAdapter } from '../helpers/real-sqlite-adapter.js';
 import {
@@ -15,6 +16,7 @@ import {
   assertNoErrors,
   resetDocCounter,
   simpleSchema,
+  testQuery,
 } from '../helpers/test-utils.js';
 import type { RxStorageInstanceSQLite } from '../../src/rx-storage-instance-sqlite.js';
 import type { TestDoc } from '../helpers/test-utils.js';
@@ -48,6 +50,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -62,6 +65,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -111,6 +115,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -124,6 +129,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -170,6 +176,7 @@ describe('Multi-Instance Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
+            databaseInstanceToken: randomCouchString(10),
           },
           adapter
         );
@@ -216,6 +223,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -244,10 +252,7 @@ describe('Multi-Instance Tests', () => {
       await Promise.all(operations);
 
       // Verify final state
-      const allDocs = await instance.query({
-        query: { selector: {}, limit: 200 },
-        queryPlan: { index: [] },
-      });
+      const allDocs = await instance.query(testQuery({}, { limit: 200 }));
 
       expect(allDocs.documents.length).toBe(150);
 
@@ -275,6 +280,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -288,6 +294,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -328,6 +335,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -341,6 +349,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -383,6 +392,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -396,6 +406,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -409,20 +420,14 @@ describe('Multi-Instance Tests', () => {
       }
 
       // Query active users collection
-      const activeResult = await instance1.query({
-        query: { selector: { status: 'active' } },
-        queryPlan: { index: [] },
-      });
+      const activeResult = await instance1.query(testQuery({ status: 'active' }));
 
       // Should only get 5, not 10
       expect(activeResult.documents.length).toBe(5);
       expect(activeResult.documents.every((d) => d.id.startsWith('active-'))).toBe(true);
 
       // Count should also be isolated
-      const count = await instance1.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await instance1.count(testQuery({}));
       expect(count.count).toBe(5);
 
       await instance1.close();
@@ -450,6 +455,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );
@@ -463,6 +469,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
+          databaseInstanceToken: randomCouchString(10),
         },
         adapter
       );

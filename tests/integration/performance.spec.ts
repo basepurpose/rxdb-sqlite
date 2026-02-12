@@ -15,10 +15,8 @@ import {
   generateTestDocs,
   createInsertRow,
   createUpdateRow,
-  assertNoErrors,
   resetDocCounter,
   measureTime,
-  benchmark,
   type TestContext,
 } from '../helpers/index.js';
 

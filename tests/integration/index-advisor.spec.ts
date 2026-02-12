@@ -5,7 +5,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import type { RxJsonSchema, RxDocumentData } from 'rxdb';
+import type { RxJsonSchema, RxDocumentData, MangoQuery } from 'rxdb';
 import {
   analyzeQuery,
   suggestIndexes,
@@ -20,6 +20,16 @@ import {
   type TestContext,
   type TestDoc,
 } from '../helpers/index.js';
+
+// Helper to create a properly typed MangoQuery for testing
+// Since we're testing with dynamic selectors, we cast to any
+const q = (selector: Record<string, unknown>, sort?: Array<Record<string, 'asc' | 'desc'>>): MangoQuery<any> => {
+  const query: MangoQuery<any> = { selector: selector as any };
+  if (sort !== undefined) {
+    query.sort = sort;
+  }
+  return query;
+};
 
 describe('Index Advisor Tests', () => {
   let ctx: TestContext;
@@ -40,96 +50,58 @@ describe('Index Advisor Tests', () => {
 
   describe('Query Analysis', () => {
     test('analyzes equality fields', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          status: 'active',
-          name: 'test',
-        },
-      });
+      const analysis = analyzeQuery(q({ status: 'active', name: 'test' }));
 
       expect(analysis.equalityFields).toContain('status');
       expect(analysis.equalityFields).toContain('name');
     });
 
     test('analyzes range fields', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          age: { $gt: 18, $lt: 65 },
-        },
-      });
+      const analysis = analyzeQuery(q({ age: { $gt: 18, $lt: 65 } }));
 
       expect(analysis.rangeFields).toContain('age');
     });
 
     test('analyzes IN fields', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          status: { $in: ['active', 'pending'] },
-        },
-      });
+      const analysis = analyzeQuery(q({ status: { $in: ['active', 'pending'] } }));
 
       expect(analysis.inFields).toContain('status');
     });
 
     test('analyzes sort fields', () => {
-      const analysis = analyzeQuery({
-        selector: {},
-        sort: [{ createdAt: 'desc' }],
-      });
+      const analysis = analyzeQuery(q({}, [{ createdAt: 'desc' }]));
 
       expect(analysis.sortFields).toContain('createdAt');
     });
 
     test('detects FTS usage', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          $text: 'search term',
-        } as any,
-      });
+      const analysis = analyzeQuery(q({ $text: 'search term' }));
 
       expect(analysis.usesFTS).toBe(true);
     });
 
     test('analyzes nested paths', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          'metadata.createdBy': 'user123',
-        },
-      });
+      const analysis = analyzeQuery(q({ 'metadata.createdBy': 'user123' }));
 
       expect(analysis.nestedPaths).toContain('metadata.createdBy');
       expect(analysis.equalityFields).toContain('metadata.createdBy');
     });
 
     test('handles $and operator', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          $and: [{ status: 'active' }, { age: { $gt: 18 } }],
-        },
-      });
+      const analysis = analyzeQuery(q({ $and: [{ status: 'active' }, { age: { $gt: 18 } }] }));
 
       expect(analysis.equalityFields).toContain('status');
       expect(analysis.rangeFields).toContain('age');
     });
 
     test('handles $or operator', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          $or: [{ status: 'active' }, { status: 'pending' }],
-        },
-      });
+      const analysis = analyzeQuery(q({ $or: [{ status: 'active' }, { status: 'pending' }] }));
 
       expect(analysis.equalityFields).toContain('status');
     });
 
     test('ignores internal RxDB fields', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          _deleted: false,
-          _rev: '1-xxx',
-          name: 'test',
-        },
-      });
+      const analysis = analyzeQuery(q({ _deleted: false, _rev: '1-xxx', name: 'test' }));
 
       expect(analysis.equalityFields).toContain('name');
       expect(analysis.equalityFields).not.toContain('_deleted');
@@ -143,12 +115,7 @@ describe('Index Advisor Tests', () => {
 
   describe('Index Suggestions', () => {
     test('suggests index for equality query', () => {
-      const suggestions = suggestIndexes(
-        {
-          selector: { status: 'active' },
-        },
-        'test-collection'
-      );
+      const suggestions = suggestIndexes(q({ status: 'active' }), 'test-collection');
 
       expect(suggestions.length).toBeGreaterThan(0);
       expect(suggestions[0]!.columns).toContain('status');
@@ -157,12 +124,7 @@ describe('Index Advisor Tests', () => {
 
     test('suggests composite index for multiple fields', () => {
       const suggestions = suggestIndexes(
-        {
-          selector: {
-            status: 'active',
-            age: { $gt: 18 },
-          },
-        },
+        q({ status: 'active', age: { $gt: 18 } }),
         'test-collection'
       );
 
@@ -173,12 +135,7 @@ describe('Index Advisor Tests', () => {
 
     test('prioritizes equality fields before range fields', () => {
       const suggestions = suggestIndexes(
-        {
-          selector: {
-            age: { $gt: 18 },
-            status: 'active',
-          },
-        },
+        q({ age: { $gt: 18 }, status: 'active' }),
         'test-collection'
       );
 
@@ -191,10 +148,7 @@ describe('Index Advisor Tests', () => {
 
     test('includes sort fields in suggestion', () => {
       const suggestions = suggestIndexes(
-        {
-          selector: { status: 'active' },
-          sort: [{ createdAt: 'desc' }],
-        },
+        q({ status: 'active' }, [{ createdAt: 'desc' }]),
         'test-collection'
       );
 
@@ -204,12 +158,7 @@ describe('Index Advisor Tests', () => {
 
     test('excludes fields already covered by existing indexes', () => {
       const suggestions = suggestIndexes(
-        {
-          selector: {
-            status: 'active',
-            name: 'test',
-          },
-        },
+        q({ status: 'active', name: 'test' }),
         'test-collection',
         [['status']] // status is already indexed
       );
@@ -222,12 +171,7 @@ describe('Index Advisor Tests', () => {
 
     test('provides priority score', () => {
       const suggestions = suggestIndexes(
-        {
-          selector: {
-            status: 'active',
-            age: { $gt: 18 },
-          },
-        },
+        q({ status: 'active', age: { $gt: 18 } }),
         'test-collection'
       );
 
@@ -236,12 +180,7 @@ describe('Index Advisor Tests', () => {
     });
 
     test('provides estimated improvement', () => {
-      const suggestions = suggestIndexes(
-        {
-          selector: { status: 'active' },
-        },
-        'test-collection'
-      );
+      const suggestions = suggestIndexes(q({ status: 'active' }), 'test-collection');
 
       expect(suggestions[0]!.estimatedImprovement).toBeDefined();
     });
@@ -254,12 +193,7 @@ describe('Index Advisor Tests', () => {
   describe('Index Coverage Analysis', () => {
     test('calculates coverage percentage', () => {
       const coverage = analyzeIndexCoverage(
-        {
-          selector: {
-            status: 'active',
-            name: 'test',
-          },
-        },
+        q({ status: 'active', name: 'test' }),
         [{ name: 'idx_status', columns: ['status'] }]
       );
 
@@ -269,9 +203,7 @@ describe('Index Advisor Tests', () => {
 
     test('identifies fully covering index', () => {
       const coverage = analyzeIndexCoverage(
-        {
-          selector: { status: 'active' },
-        },
+        q({ status: 'active' }),
         [{ name: 'idx_status', columns: ['status'] }]
       );
 
@@ -280,13 +212,7 @@ describe('Index Advisor Tests', () => {
 
     test('lists uncovered fields', () => {
       const coverage = analyzeIndexCoverage(
-        {
-          selector: {
-            status: 'active',
-            name: 'test',
-            age: { $gt: 18 },
-          },
-        },
+        q({ status: 'active', name: 'test', age: { $gt: 18 } }),
         [{ name: 'idx_status', columns: ['status'] }]
       );
 
@@ -406,32 +332,26 @@ describe('Index Advisor Tests', () => {
 
   describe('Edge Cases', () => {
     test('handles empty selector', () => {
-      const analysis = analyzeQuery({
-        selector: {},
-      });
+      const analysis = analyzeQuery(q({}));
 
       expect(analysis.equalityFields.length).toBe(0);
       expect(analysis.rangeFields.length).toBe(0);
     });
 
     test('handles undefined sort', () => {
-      const analysis = analyzeQuery({
-        selector: { status: 'active' },
-      });
+      const analysis = analyzeQuery(q({ status: 'active' }));
 
       expect(analysis.sortFields.length).toBe(0);
     });
 
     test('handles complex nested queries', () => {
-      const analysis = analyzeQuery({
-        selector: {
-          $and: [
-            { $or: [{ status: 'active' }, { status: 'pending' }] },
-            { age: { $gte: 18 } },
-            { 'metadata.verified': true },
-          ],
-        },
-      });
+      const analysis = analyzeQuery(q({
+        $and: [
+          { $or: [{ status: 'active' }, { status: 'pending' }] },
+          { age: { $gte: 18 } },
+          { 'metadata.verified': true },
+        ],
+      }));
 
       expect(analysis.equalityFields).toContain('status');
       expect(analysis.equalityFields).toContain('metadata.verified');
@@ -440,9 +360,7 @@ describe('Index Advisor Tests', () => {
 
     test('returns empty suggestions when all fields indexed', () => {
       const suggestions = suggestIndexes(
-        {
-          selector: { status: 'active' },
-        },
+        q({ status: 'active' }),
         'test-collection',
         [['status']] // Already covered
       );

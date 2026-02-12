@@ -279,7 +279,7 @@ export class MockSQLiteAdapter implements SQLiteAdapter {
 
     let affected = 0;
 
-    for (const [id, row] of table.rows) {
+    for (const [_id, row] of table.rows) {
       if (row[parsed.whereColumn] === parsed.whereValue) {
         for (const [col, val] of parsed.setClause) {
           row[col] = val;

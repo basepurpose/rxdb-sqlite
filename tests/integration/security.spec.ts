@@ -15,6 +15,8 @@ import {
   createInsertRow,
   assertNoErrors,
   resetDocCounter,
+  testQuery,
+  DEFAULT_QUERY_PLAN,
   type TestContext,
 } from '../helpers/index.js';
 
@@ -55,10 +57,7 @@ describe('Security Tests', () => {
       expect(docs[0]!.name).toBe("Robert'); DROP TABLE \"test-collection\"; --");
 
       // Query should still work (table not dropped)
-      const queryResult = await ctx.instance.query({
-        query: { selector: { status: 'active' } },
-        queryPlan: { index: [] },
-      });
+      const queryResult = await ctx.instance.query(testQuery({ status: 'active' }));
       expect(queryResult.documents.length).toBe(1);
     });
 
@@ -70,23 +69,14 @@ describe('Security Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       // Query with SQL injection attempt - should find nothing (no match)
-      const result = await ctx.instance.query({
-        query: {
-          selector: {
-            status: "active'; DROP TABLE \"test-collection\"; --",
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      // Cast to any because this is testing injection, not a valid status value
+      const result = await ctx.instance.query(testQuery({ status: "active'; DROP TABLE \"test-collection\"; --" } as any));
 
       // Should return empty (no match), not error or drop table
       expect(result.documents.length).toBe(0);
 
       // Verify table still exists by querying normally
-      const verifyResult = await ctx.instance.query({
-        query: { selector: { status: 'active' } },
-        queryPlan: { index: [] },
-      });
+      const verifyResult = await ctx.instance.query(testQuery({ status: 'active' }));
       expect(verifyResult.documents.length).toBe(1);
     });
 
@@ -97,23 +87,15 @@ describe('Security Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       // Try injection via $in operator
-      const result = await ctx.instance.query({
-        query: {
-          selector: {
-            status: { $in: ["active", "'; DROP TABLE test; --"] },
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({
+        status: { $in: ["active", "'; DROP TABLE test; --"] },
+      }));
 
       // Should find the active document
       expect(result.documents.length).toBe(1);
 
       // Table should still exist
-      const count = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await ctx.instance.count(testQuery({}));
       expect(count.count).toBe(1);
     });
 
@@ -147,14 +129,9 @@ describe('Security Tests', () => {
       assertNoErrors(result);
 
       // Query the nested field
-      const queryResult = await ctx.instance.query({
-        query: {
-          selector: {
-            'metadata.createdBy': "admin'); DELETE FROM \"test-collection\"; --",
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      const queryResult = await ctx.instance.query(testQuery({
+        'metadata.createdBy': "admin'); DELETE FROM \"test-collection\"; --",
+      }));
 
       expect(queryResult.documents.length).toBe(1);
     });
@@ -174,14 +151,9 @@ describe('Security Tests', () => {
       }
 
       // Attempt injection in range query (number field, but let's try string)
-      const result = await ctx.instance.query({
-        query: {
-          selector: {
-            age: { $gte: 22, $lte: 24 },
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({
+        age: { $gte: 22, $lte: 24 },
+      }));
 
       expect(result.documents.length).toBe(3); // ages 22, 23, 24
     });
@@ -199,14 +171,9 @@ describe('Security Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       // The regex pattern is passed as a parameter, not interpolated
-      const result = await ctx.instance.query({
-        query: {
-          selector: {
-            name: { $regex: '^test' },
-          },
-        },
-        queryPlan: { index: [] },
-      });
+      const result = await ctx.instance.query(testQuery({
+        name: { $regex: '^test' },
+      }));
 
       expect(result.documents.length).toBe(1);
     });
@@ -219,14 +186,9 @@ describe('Security Tests', () => {
 
       // Try malicious pattern - should either work as regex or fail safely
       try {
-        const result = await ctx.instance.query({
-          query: {
-            selector: {
-              name: { $regex: ".*'); DROP TABLE test; --" },
-            },
-          },
-          queryPlan: { index: [] },
-        });
+        const result = await ctx.instance.query(testQuery({
+          name: { $regex: ".*'); DROP TABLE test; --" },
+        }));
         // If it works, it's just matching literally
         expect(result.documents.length).toBe(0);
       } catch {
@@ -234,10 +196,7 @@ describe('Security Tests', () => {
       }
 
       // Table should still exist
-      const count = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await ctx.instance.count(testQuery({}));
       expect(count.count).toBe(1);
     });
   });
@@ -266,17 +225,11 @@ describe('Security Tests', () => {
       }
 
       // All should be queryable
-      const allDocs = await ctx.instance.query({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const allDocs = await ctx.instance.query(testQuery({}));
       expect(allDocs.documents.length).toBe(7);
 
       // Specific queries should work
-      const obrienResult = await ctx.instance.query({
-        query: { selector: { name: "O'Brien" } },
-        queryPlan: { index: [] },
-      });
+      const obrienResult = await ctx.instance.query(testQuery({ name: "O'Brien" }));
       expect(obrienResult.documents.length).toBe(1);
     });
 
@@ -297,17 +250,11 @@ describe('Security Tests', () => {
       }
 
       // Query for Japanese text
-      const japaneseResult = await ctx.instance.query({
-        query: { selector: { name: '日本語テスト' } },
-        queryPlan: { index: [] },
-      });
+      const japaneseResult = await ctx.instance.query(testQuery({ name: '日本語テスト' }));
       expect(japaneseResult.documents.length).toBe(1);
 
       // Query for emoji
-      const emojiResult = await ctx.instance.query({
-        query: { selector: { name: '🎉 Party 🚀 Rocket' } },
-        queryPlan: { index: [] },
-      });
+      const emojiResult = await ctx.instance.query(testQuery({ name: '🎉 Party 🚀 Rocket' }));
       expect(emojiResult.documents.length).toBe(1);
     });
 
@@ -339,10 +286,7 @@ describe('Security Tests', () => {
       const result = await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
       assertNoErrors(result);
 
-      const queryResult = await ctx.instance.query({
-        query: { selector: { name: '' } },
-        queryPlan: { index: [] },
-      });
+      const queryResult = await ctx.instance.query(testQuery({ name: '' }));
       expect(queryResult.documents.length).toBe(1);
     });
 
@@ -362,12 +306,8 @@ describe('Security Tests', () => {
     test('handles null/undefined in optional fields', async () => {
       ctx = await createTestInstance();
 
-      const doc = generateTestDoc({
-        id: 'nullish',
-        email: undefined,
-        tags: undefined,
-        metadata: undefined,
-      });
+      // Don't pass undefined explicitly - just omit the fields
+      const doc = generateTestDoc({ id: 'nullish' });
 
       const result = await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
       assertNoErrors(result);
@@ -392,17 +332,11 @@ describe('Security Tests', () => {
       }
 
       // Query for zero
-      const zeroResult = await ctx.instance.query({
-        query: { selector: { age: 0 } },
-        queryPlan: { index: [] },
-      });
+      const zeroResult = await ctx.instance.query(testQuery({ age: 0 }));
       expect(zeroResult.documents.length).toBe(1);
 
       // Query for negative
-      const negResult = await ctx.instance.query({
-        query: { selector: { age: { $lt: 0 } } },
-        queryPlan: { index: [] },
-      });
+      const negResult = await ctx.instance.query(testQuery({ age: { $lt: 0 } }));
       expect(negResult.documents.length).toBe(2); // -1 and MIN_SAFE_INTEGER
     });
   });
@@ -435,10 +369,7 @@ describe('Security Tests', () => {
       }
 
       // All should be queryable
-      const count = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await ctx.instance.count(testQuery({}));
       expect(count.count).toBe(20);
     });
   });
@@ -479,18 +410,15 @@ describe('Security Tests', () => {
       };
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
-      // Normal FTS search should work
+      // Normal FTS search should work - cast to any for $text extension
       const result = await ctx.instance.query({
-        query: { selector: { $text: 'test content' } },
-        queryPlan: { index: [] },
+        query: { selector: { $text: 'test content' } as any, sort: [], skip: 0 },
+        queryPlan: DEFAULT_QUERY_PLAN,
       });
       expect(result.documents.length).toBe(1);
 
       // Verify table still exists after potential injection attempts
-      const count = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await ctx.instance.count(testQuery({}));
       expect(count.count).toBe(1);
     });
   });

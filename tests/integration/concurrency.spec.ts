@@ -5,15 +5,15 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { randomCouchString } from 'rxdb/plugins/core';
 import {
   createTestInstance,
   generateTestDoc,
   createInsertRow,
-  createUpdateRow,
   assertNoErrors,
-  assertConflictError,
   resetDocCounter,
   wait,
+  testQuery,
   type TestContext,
 } from '../helpers/index.js';
 import {
@@ -158,10 +158,7 @@ describe('Concurrency Tests', () => {
       for (let i = 0; i < 5; i++) {
         operations.push(
           (async () => {
-            const result = await ctx.instance.query({
-              query: { selector: {} },
-              queryPlan: { index: [] },
-            });
+            const result = await ctx.instance.query(testQuery({}));
             // Should always get consistent results
             expect(result.documents.length).toBe(10);
           })()
@@ -182,10 +179,7 @@ describe('Concurrency Tests', () => {
 
       // Concurrent count operations
       const countPromises = Array.from({ length: 5 }, () =>
-        ctx.instance.count({
-          query: { selector: {} },
-          queryPlan: { index: [] },
-        })
+        ctx.instance.count(testQuery({}))
       );
 
       const counts = await Promise.all(countPromises);
@@ -220,6 +214,7 @@ describe('Concurrency Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
+            databaseInstanceToken: randomCouchString(10),
           },
           adapter
         );
@@ -248,10 +243,7 @@ describe('Concurrency Tests', () => {
 
         // Verify each collection has correct documents
         for (let i = 0; i < 3; i++) {
-          const count = await instances[i]!.count({
-            query: { selector: {} },
-            queryPlan: { index: [] },
-          });
+          const count = await instances[i]!.count(testQuery({}));
           expect(count.count).toBe(5);
         }
       } finally {
@@ -352,6 +344,7 @@ describe('Concurrency Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
+            databaseInstanceToken: randomCouchString(10),
           },
           adapter
         )
@@ -392,10 +385,7 @@ describe('Concurrency Tests', () => {
       }
 
       // Verify documents exist before close
-      const beforeCount = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const beforeCount = await ctx.instance.count(testQuery({}));
       expect(beforeCount.count).toBe(5);
 
       // Start a write and close - should handle gracefully
@@ -461,10 +451,7 @@ describe('Concurrency Tests', () => {
       // Query during modifications
       const queryPromise = (async () => {
         for (let j = 0; j < 5; j++) {
-          const result = await ctx.instance.query({
-            query: { selector: {} },
-            queryPlan: { index: [] },
-          });
+          const result = await ctx.instance.query(testQuery({}));
           // Should always get 100 documents
           expect(result.documents.length).toBe(100);
           await wait(5);
@@ -493,10 +480,7 @@ describe('Concurrency Tests', () => {
       assertNoErrors(result);
 
       // Verify count
-      const count = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await ctx.instance.count(testQuery({}));
       expect(count.count).toBe(1000);
     });
 
@@ -520,10 +504,7 @@ describe('Concurrency Tests', () => {
       }
 
       // Verify total count
-      const count = await ctx.instance.count({
-        query: { selector: {} },
-        queryPlan: { index: [] },
-      });
+      const count = await ctx.instance.count(testQuery({}));
       expect(count.count).toBe(1000);
     });
   });

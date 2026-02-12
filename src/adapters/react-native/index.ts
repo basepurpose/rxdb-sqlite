@@ -13,19 +13,27 @@
  *
  * Usage:
  * ```typescript
- * import { getReactNativeAdapter } from '@basepurpose/rxdb-sqlite/adapters/react-native';
+ * // Simple - use the convenience function
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/react-native';
+ * const storage = getRxStorageSQLite();
  *
- * const adapter = getReactNativeAdapter();
- * const storage = getRxStorageSQLiteCommunity({ adapter });
+ * // Or with explicit adapter
+ * import { getReactNativeAdapter } from '@basepurpose/rxdb-sqlite/react-native';
+ * import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite';
+ * const storage = getRxStorageSQLiteCommunity({ adapter: getReactNativeAdapter });
  * ```
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // Type definitions for expo-sqlite
 interface ExpoSQLiteDatabase {
@@ -233,6 +241,28 @@ export function isReactNativeAdapterSupported(): boolean {
     typeof (navigator as any).product === 'string' &&
     (navigator as any).product === 'ReactNative'
   );
+}
+
+/**
+ * Convenience function to get RxStorage pre-configured for React Native.
+ *
+ * This is the recommended way to use the storage in React Native apps.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/react-native';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getReactNativeAdapter, options);
 }
 
 export default getReactNativeAdapter;
