@@ -37,6 +37,17 @@ export interface TestDoc {
 }
 
 /**
+ * Default test collection name (used by createTestInstance)
+ */
+export const TEST_COLLECTION_NAME = 'test-collection';
+
+/**
+ * Default test table name in SQLite (includes schema version)
+ * This follows RxDB's convention: collectionName-schemaVersion
+ */
+export const TEST_TABLE_NAME = 'test-collection-0';
+
+/**
  * Simple schema for basic tests
  */
 export const simpleSchema: RxJsonSchema<RxDocumentData<TestDoc>> = {

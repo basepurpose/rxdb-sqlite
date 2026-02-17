@@ -54,7 +54,6 @@ interface ExpoSQLite {
 /**
  * Default timeout for transaction queue operations (30 seconds)
  */
-const DEFAULT_TRANSACTION_TIMEOUT = 30000;
 
 /**
  * React Native adapter using expo-sqlite
@@ -82,10 +81,6 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
    * Track if a transaction is currently executing
    */
   private _transactionInProgress = false;
-  /**
-   * Transaction timeout configuration
-   */
-  private _transactionTimeout: number = DEFAULT_TRANSACTION_TIMEOUT;
 
   async open(databaseName: string, options?: SQLiteStorageOptions): Promise<void> {
     this.ensureNotOpen();

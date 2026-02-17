@@ -115,7 +115,7 @@ describe('Index Advisor Tests', () => {
 
   describe('Index Suggestions', () => {
     test('suggests index for equality query', () => {
-      const suggestions = suggestIndexes(q({ status: 'active' }), 'test-collection');
+      const suggestions = suggestIndexes(q({ status: 'active' }), 'test-collection-0');
 
       expect(suggestions.length).toBeGreaterThan(0);
       expect(suggestions[0]!.columns).toContain('status');
@@ -125,7 +125,7 @@ describe('Index Advisor Tests', () => {
     test('suggests composite index for multiple fields', () => {
       const suggestions = suggestIndexes(
         q({ status: 'active', age: { $gt: 18 } }),
-        'test-collection'
+        'test-collection-0'
       );
 
       expect(suggestions.length).toBeGreaterThan(0);
@@ -136,7 +136,7 @@ describe('Index Advisor Tests', () => {
     test('prioritizes equality fields before range fields', () => {
       const suggestions = suggestIndexes(
         q({ age: { $gt: 18 }, status: 'active' }),
-        'test-collection'
+        'test-collection-0'
       );
 
       const firstSuggestion = suggestions[0]!;
@@ -149,7 +149,7 @@ describe('Index Advisor Tests', () => {
     test('includes sort fields in suggestion', () => {
       const suggestions = suggestIndexes(
         q({ status: 'active' }, [{ createdAt: 'desc' }]),
-        'test-collection'
+        'test-collection-0'
       );
 
       expect(suggestions.length).toBeGreaterThan(0);
@@ -159,7 +159,7 @@ describe('Index Advisor Tests', () => {
     test('excludes fields already covered by existing indexes', () => {
       const suggestions = suggestIndexes(
         q({ status: 'active', name: 'test' }),
-        'test-collection',
+        'test-collection-0',
         [['status']] // status is already indexed
       );
 
@@ -172,7 +172,7 @@ describe('Index Advisor Tests', () => {
     test('provides priority score', () => {
       const suggestions = suggestIndexes(
         q({ status: 'active', age: { $gt: 18 } }),
-        'test-collection'
+        'test-collection-0'
       );
 
       expect(suggestions[0]!.priority).toBeGreaterThan(0);
@@ -180,7 +180,7 @@ describe('Index Advisor Tests', () => {
     });
 
     test('provides estimated improvement', () => {
-      const suggestions = suggestIndexes(q({ status: 'active' }), 'test-collection');
+      const suggestions = suggestIndexes(q({ status: 'active' }), 'test-collection-0');
 
       expect(suggestions[0]!.estimatedImprovement).toBeDefined();
     });
@@ -241,7 +241,7 @@ describe('Index Advisor Tests', () => {
         indexes: [['status'], ['name', 'age']],
       } as any;
 
-      const suggestions = suggestIndexesFromSchema(schema, 'test-collection');
+      const suggestions = suggestIndexesFromSchema(schema, 'test-collection-0');
 
       expect(suggestions.length).toBeGreaterThan(0);
 
@@ -264,7 +264,7 @@ describe('Index Advisor Tests', () => {
         required: ['id'],
       } as any;
 
-      const suggestions = suggestIndexesFromSchema(schema, 'test-collection');
+      const suggestions = suggestIndexesFromSchema(schema, 'test-collection-0');
 
       const statusSuggestion = suggestions.find(s => s.columns.includes('status'));
       expect(statusSuggestion).toBeDefined();
@@ -282,10 +282,10 @@ describe('Index Advisor Tests', () => {
 
       // Create an index
       await ctx.adapter.exec(
-        `CREATE INDEX IF NOT EXISTS "idx_test_status" ON "test-collection" (json_extract(data, '$.status'))`
+        `CREATE INDEX IF NOT EXISTS "idx_test_status" ON "test-collection-0" (json_extract(data, '$.status'))`
       );
 
-      const indexes = await getExistingIndexes(ctx.adapter, 'test-collection');
+      const indexes = await getExistingIndexes(ctx.adapter, 'test-collection-0');
 
       expect(indexes.length).toBeGreaterThanOrEqual(1);
       const statusIndex = indexes.find(i => i.name === 'idx_test_status');
@@ -298,7 +298,7 @@ describe('Index Advisor Tests', () => {
 
       const plan = await explainQuery(
         ctx.adapter,
-        `SELECT data FROM "test-collection" WHERE json_extract(data, '$.status') = ?`,
+        `SELECT data FROM "test-collection-0" WHERE json_extract(data, '$.status') = ?`,
         ['active']
       );
 
@@ -311,12 +311,12 @@ describe('Index Advisor Tests', () => {
 
       // Create an index
       await ctx.adapter.exec(
-        `CREATE INDEX IF NOT EXISTS "idx_test_status" ON "test-collection" (json_extract(data, '$.status'))`
+        `CREATE INDEX IF NOT EXISTS "idx_test_status" ON "test-collection-0" (json_extract(data, '$.status'))`
       );
 
       const plan = await explainQuery(
         ctx.adapter,
-        `SELECT data FROM "test-collection" WHERE json_extract(data, '$.status') = ?`,
+        `SELECT data FROM "test-collection-0" WHERE json_extract(data, '$.status') = ?`,
         ['active']
       );
 
@@ -361,7 +361,7 @@ describe('Index Advisor Tests', () => {
     test('returns empty suggestions when all fields indexed', () => {
       const suggestions = suggestIndexes(
         q({ status: 'active' }),
-        'test-collection',
+        'test-collection-0',
         [['status']] // Already covered
       );
 

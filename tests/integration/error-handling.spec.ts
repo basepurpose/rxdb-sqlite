@@ -312,7 +312,7 @@ describe('Error Handling Tests', () => {
 
       // Table should be gone
       const tables = ctx.adapter.getTableNames();
-      expect(tables).not.toContain('test-collection');
+      expect(tables).not.toContain('test-collection-0');
     });
 
     test('operations fail after remove', async () => {

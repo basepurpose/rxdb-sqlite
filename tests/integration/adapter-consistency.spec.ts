@@ -385,7 +385,7 @@ describe('Adapter Consistency Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       const result = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection"`,
+        `SELECT id FROM "test-collection-0"`,
         []
       );
 
@@ -399,7 +399,7 @@ describe('Adapter Consistency Tests', () => {
       ctx = await createTestInstance();
 
       const result = await ctx.adapter.query(
-        `SELECT * FROM "test-collection" WHERE id = ?`,
+        `SELECT * FROM "test-collection-0" WHERE id = ?`,
         ['nonexistent']
       );
 
@@ -414,7 +414,7 @@ describe('Adapter Consistency Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       const result = await ctx.adapter.exec(
-        `UPDATE "test-collection" SET deleted = 1 WHERE id = ?`,
+        `UPDATE "test-collection-0" SET deleted = 1 WHERE id = ?`,
         [doc.id]
       );
 
@@ -425,7 +425,7 @@ describe('Adapter Consistency Tests', () => {
       ctx = await createTestInstance();
 
       const result = await ctx.adapter.exec(
-        `UPDATE "test-collection" SET deleted = 1 WHERE id = ?`,
+        `UPDATE "test-collection-0" SET deleted = 1 WHERE id = ?`,
         ['nonexistent']
       );
 
@@ -531,7 +531,7 @@ describe('Adapter Consistency Tests', () => {
       const placeholders = ids.map(() => '?').join(',');
 
       const result = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id IN (${placeholders})`,
+        `SELECT id FROM "test-collection-0" WHERE id IN (${placeholders})`,
         ids
       );
 

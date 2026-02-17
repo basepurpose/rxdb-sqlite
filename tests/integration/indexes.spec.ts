@@ -41,7 +41,7 @@ describe('Index Tests', () => {
 
       // Check that indexes exist
       const indexes = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test-collection'`,
+        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test-collection-0'`,
         []
       );
 
@@ -52,9 +52,9 @@ describe('Index Tests', () => {
       expect(indexNames.some((n) => n.includes('lwt'))).toBe(true);
 
       // Should have schema-defined indexes (status, age, and compound)
-      expect(indexNames.some((n) => n.includes('idx_test-collection_0'))).toBe(true);
-      expect(indexNames.some((n) => n.includes('idx_test-collection_1'))).toBe(true);
-      expect(indexNames.some((n) => n.includes('idx_test-collection_2'))).toBe(true);
+      expect(indexNames.some((n) => n.includes('idx_test-collection-0_0'))).toBe(true);
+      expect(indexNames.some((n) => n.includes('idx_test-collection-0_1'))).toBe(true);
+      expect(indexNames.some((n) => n.includes('idx_test-collection-0_2'))).toBe(true);
     });
 
     test('creates compound indexes correctly', async () => {
@@ -62,7 +62,7 @@ describe('Index Tests', () => {
 
       // Get index info for compound index
       const indexInfo = await ctx.adapter.query<{ sql: string }>(
-        `SELECT sql FROM sqlite_master WHERE type='index' AND name LIKE '%idx_test-collection_2%'`,
+        `SELECT sql FROM sqlite_master WHERE type='index' AND name LIKE '%idx_test-collection-0_2%'`,
         []
       );
 
@@ -78,7 +78,7 @@ describe('Index Tests', () => {
 
       // Get index info for status index
       const statusIndex = await ctx.adapter.query<{ sql: string }>(
-        `SELECT sql FROM sqlite_master WHERE type='index' AND name LIKE '%idx_test-collection_0%'`,
+        `SELECT sql FROM sqlite_master WHERE type='index' AND name LIKE '%idx_test-collection-0_0%'`,
         []
       );
 
@@ -90,7 +90,7 @@ describe('Index Tests', () => {
       ctx = await createTestInstance();
 
       const countBefore = await ctx.adapter.query<{ count: number }>(
-        `SELECT COUNT(*) as count FROM sqlite_master WHERE type='index' AND tbl_name='test-collection'`,
+        `SELECT COUNT(*) as count FROM sqlite_master WHERE type='index' AND tbl_name='test-collection-0'`,
         []
       );
 
@@ -98,7 +98,7 @@ describe('Index Tests', () => {
       await ctx.instance.initialize();
 
       const countAfter = await ctx.adapter.query<{ count: number }>(
-        `SELECT COUNT(*) as count FROM sqlite_master WHERE type='index' AND tbl_name='test-collection'`,
+        `SELECT COUNT(*) as count FROM sqlite_master WHERE type='index' AND tbl_name='test-collection-0'`,
         []
       );
 
@@ -191,7 +191,7 @@ describe('Index Tests', () => {
 
       // Check index was created
       const indexes = await ctx.adapter.query<{ sql: string }>(
-        `SELECT sql FROM sqlite_master WHERE type='index' AND name LIKE '%idx_test-collection_0%'`,
+        `SELECT sql FROM sqlite_master WHERE type='index' AND name LIKE '%idx_test-collection-0_0%'`,
         []
       );
 
@@ -327,7 +327,7 @@ describe('Index Tests', () => {
 
       // Should still have internal indexes
       const indexes = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test-collection'`,
+        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test-collection-0'`,
         []
       );
 

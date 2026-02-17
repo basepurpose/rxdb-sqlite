@@ -127,14 +127,14 @@ describe('Connection and Lifecycle Tests', () => {
 
       // Check main table exists
       const tables = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection'`,
+        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection-0'`,
         []
       );
       expect(tables).toHaveLength(1);
 
       // Check indexes exist
       const indexes = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test-collection'`,
+        `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test-collection-0'`,
         []
       );
       expect(indexes.length).toBeGreaterThan(0);
@@ -162,7 +162,7 @@ describe('Connection and Lifecycle Tests', () => {
 
       // Table should not exist
       const tables = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection'`,
+        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection-0'`,
         []
       );
       expect(tables).toHaveLength(0);
@@ -178,7 +178,7 @@ describe('Connection and Lifecycle Tests', () => {
 
       // Check attachment table exists
       let tables = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection_attachments'`,
+        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection-0_attachments'`,
         []
       );
       expect(tables).toHaveLength(1);
@@ -188,7 +188,7 @@ describe('Connection and Lifecycle Tests', () => {
 
       // Attachment table should not exist
       tables = await ctx.adapter.query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection_attachments'`,
+        `SELECT name FROM sqlite_master WHERE type='table' AND name='test-collection-0_attachments'`,
         []
       );
       expect(tables).toHaveLength(0);
@@ -449,7 +449,7 @@ describe('Connection and Lifecycle Tests', () => {
         { name: 'sqlite', rxdbVersion: '15.0.0' },
         {
           databaseName: dbName,
-          collectionName: 'test-collection',
+          collectionName: 'test-collection-0',
           schema: simpleSchema,
           options: {} as any,
           devMode: true,
@@ -481,7 +481,7 @@ describe('Connection and Lifecycle Tests', () => {
         { name: 'sqlite', rxdbVersion: '15.0.0' },
         {
           databaseName: dbName,
-          collectionName: 'test-collection',
+          collectionName: 'test-collection-0',
           schema: simpleSchema,
           options: {} as any,
           devMode: true,
@@ -523,7 +523,7 @@ describe('Connection and Lifecycle Tests', () => {
       try {
         await ctx.adapter.transaction(async () => {
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['error-doc', '1-test', 0, Date.now(), '{}']
           );
           throw new Error('Intentional error');
@@ -549,7 +549,7 @@ describe('Connection and Lifecycle Tests', () => {
       // Try direct insert with same ID (bypassing conflict detection)
       try {
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['constraint-doc', '1-new', 0, Date.now(), '{}']
         );
       } catch {
@@ -590,7 +590,7 @@ describe('Connection and Lifecycle Tests', () => {
       // Start a transaction and close
       const transactionPromise = ctx.adapter.transaction(async () => {
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['pending-doc', '1-test', 0, Date.now(), JSON.stringify({ id: 'pending-doc' })]
         );
         await wait(50); // Simulate work
@@ -602,7 +602,7 @@ describe('Connection and Lifecycle Tests', () => {
 
       // Verify data was committed
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id = ?`,
+        `SELECT id FROM "test-collection-0" WHERE id = ?`,
         ['pending-doc']
       );
       expect(rows).toHaveLength(1);
@@ -672,7 +672,7 @@ describe('Connection and Lifecycle Tests', () => {
           { name: 'sqlite', rxdbVersion: '15.0.0' },
           {
             databaseName: `leak-test-${i}`,
-            collectionName: 'test-collection',
+            collectionName: 'test-collection-0',
             schema: simpleSchema,
             options: {} as any,
             devMode: true,

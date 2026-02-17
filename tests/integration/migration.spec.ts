@@ -275,6 +275,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -321,6 +322,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -369,6 +371,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV2,
           migrationStrategies: migrationsV0toV2,
+          autoMigrate: false,
         },
       });
 
@@ -416,6 +419,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV3,
           migrationStrategies: migrationsV0toV3,
+          autoMigrate: false,
         },
       });
 
@@ -464,6 +468,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV3,
           migrationStrategies: migrationsV0toV3,
+          autoMigrate: false,
         },
       });
 
@@ -526,6 +531,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -572,6 +578,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -630,6 +637,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: transformMigration,
+          autoMigrate: false,
         },
       });
 
@@ -683,6 +691,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: asyncMigration,
+          autoMigrate: false,
         },
       });
 
@@ -729,6 +738,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -771,6 +781,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -812,6 +823,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -851,6 +863,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -890,6 +903,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -974,6 +988,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -1077,6 +1092,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
         villains: {
           schema: villainSchemaV1,
@@ -1086,6 +1102,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
               weakness: 'unknown',
             }),
           },
+          autoMigrate: false,
         },
       });
 
@@ -1145,6 +1162,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 
@@ -1194,6 +1212,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         heroes: {
           schema: heroSchemaV1,
           migrationStrategies: migrationsV0toV1,
+          autoMigrate: false,
         },
       });
 

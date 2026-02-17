@@ -34,7 +34,7 @@ function ftsQuery(textSearch: string | { $search: string; $field?: string }, add
 }
 
 // FTS table name for the test collection
-const TEST_FTS_TABLE = getFTSTableName('test-collection');
+const TEST_FTS_TABLE = getFTSTableName('test-collection-0');
 
 // Schema with full-text search enabled
 const ftsSchema: RxJsonSchema<RxDocumentData<TestDoc & { title?: string; content?: string }>> = {

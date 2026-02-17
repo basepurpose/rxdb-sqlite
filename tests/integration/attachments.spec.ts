@@ -35,7 +35,7 @@ describe('Attachment Tests', () => {
     test('attachments table is created for schema with attachments', async () => {
       // The table should exist
       const tables = ctx.adapter.getTableNames();
-      expect(tables).toContain('test-collection_attachments');
+      expect(tables).toContain('test-collection-0_attachments');
     });
 
     test('can store attachment data', async () => {
@@ -45,7 +45,7 @@ describe('Attachment Tests', () => {
 
       // Store attachment directly (simulating what RxDB would do)
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['attachment-doc', 'photo.jpg', 'md5-abc123', 1024, 'image/jpeg', 'base64datahere==']
       );
@@ -56,7 +56,7 @@ describe('Attachment Tests', () => {
         attachment_id: string;
         digest: string;
       }>(
-        `SELECT doc_id, attachment_id, digest FROM "test-collection_attachments" WHERE doc_id = ?`,
+        `SELECT doc_id, attachment_id, digest FROM "test-collection-0_attachments" WHERE doc_id = ?`,
         ['attachment-doc']
       );
 
@@ -73,7 +73,7 @@ describe('Attachment Tests', () => {
       // Store attachment
       const testData = 'SGVsbG8gV29ybGQh'; // "Hello World!" in base64
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['retrieve-attach', 'test.txt', 'md5-test', 12, 'text/plain', testData]
       );
@@ -103,7 +103,7 @@ describe('Attachment Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'setup');
 
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['wrong-digest', 'file.txt', 'md5-correct', 10, 'text/plain', 'data']
       );
@@ -132,7 +132,7 @@ describe('Attachment Tests', () => {
 
       for (const att of attachments) {
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+          `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
            VALUES (?, ?, ?, ?, ?, ?)`,
           ['multi-attach', att.id, att.digest, att.data.length, att.type, att.data]
         );
@@ -140,7 +140,7 @@ describe('Attachment Tests', () => {
 
       // Verify all stored
       const rows = await ctx.adapter.query<{ attachment_id: string }>(
-        `SELECT attachment_id FROM "test-collection_attachments" WHERE doc_id = ?`,
+        `SELECT attachment_id FROM "test-collection-0_attachments" WHERE doc_id = ?`,
         ['multi-attach']
       );
 
@@ -157,12 +157,12 @@ describe('Attachment Tests', () => {
 
       // Store attachments
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['specific-attach', 'first.txt', 'md5-first', 5, 'text/plain', 'first']
       );
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['specific-attach', 'second.txt', 'md5-second', 6, 'text/plain', 'second']
       );
@@ -189,14 +189,14 @@ describe('Attachment Tests', () => {
 
       // Store initial attachment
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['update-attach', 'file.txt', 'md5-v1', 8, 'text/plain', 'original']
       );
 
       // Update attachment (replace)
       await ctx.adapter.exec(
-        `UPDATE "test-collection_attachments"
+        `UPDATE "test-collection-0_attachments"
          SET digest = ?, length = ?, data = ?
          WHERE doc_id = ? AND attachment_id = ?`,
         ['md5-v2', 7, 'updated', 'update-attach', 'file.txt']
@@ -226,7 +226,7 @@ describe('Attachment Tests', () => {
       const largeData = Buffer.alloc(100 * 1024).fill('A').toString('base64');
 
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['large-attach', 'large.bin', 'md5-large', largeData.length, 'application/octet-stream', largeData]
       );
@@ -249,7 +249,7 @@ describe('Attachment Tests', () => {
       const mbData = Buffer.alloc(1024 * 1024).fill('X').toString('base64');
 
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['mb-attach', 'megabyte.bin', 'md5-mb', mbData.length, 'application/octet-stream', mbData]
       );
@@ -274,14 +274,14 @@ describe('Attachment Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'setup');
 
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['cleanup-attach', 'file.txt', 'md5-clean', 4, 'text/plain', 'data']
       );
 
       // Verify exists
       let rows = await ctx.adapter.query(
-        `SELECT * FROM "test-collection_attachments"`,
+        `SELECT * FROM "test-collection-0_attachments"`,
         []
       );
       expect(rows.length).toBeGreaterThan(0);
@@ -291,7 +291,7 @@ describe('Attachment Tests', () => {
 
       // Table should be gone
       const tables = ctx.adapter.getTableNames();
-      expect(tables).not.toContain('test-collection_attachments');
+      expect(tables).not.toContain('test-collection-0_attachments');
     });
   });
 
@@ -610,7 +610,7 @@ describe('Attachment Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'setup');
 
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['space-attach', 'my file name.txt', 'md5-space', 4, 'text/plain', 'data']
       );
@@ -629,7 +629,7 @@ describe('Attachment Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'setup');
 
       await ctx.adapter.exec(
-        `INSERT INTO "test-collection_attachments" (doc_id, attachment_id, digest, length, type, data)
+        `INSERT INTO "test-collection-0_attachments" (doc_id, attachment_id, digest, length, type, data)
          VALUES (?, ?, ?, ?, ?, ?)`,
         ['unicode-attach', '文件.txt', 'md5-unicode', 4, 'text/plain', 'data']
       );

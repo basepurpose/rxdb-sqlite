@@ -63,7 +63,7 @@ describe('Transaction and Rollback Tests', () => {
         transactionExecuted = true;
 
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['manual-tx-1', '1-test', 0, Date.now(), JSON.stringify({ id: 'manual-tx-1' })]
         );
       });
@@ -72,7 +72,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // Verify data was committed
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id = ?`,
+        `SELECT id FROM "test-collection-0" WHERE id = ?`,
         ['manual-tx-1']
       );
       expect(rows).toHaveLength(1);
@@ -98,7 +98,7 @@ describe('Transaction and Rollback Tests', () => {
         await ctx.adapter.transaction(async () => {
           // This should succeed initially
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['rollback-new', '1-test', 0, Date.now(), JSON.stringify({ id: 'rollback-new' })]
           );
 
@@ -111,7 +111,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // The insert should have been rolled back
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id = ?`,
+        `SELECT id FROM "test-collection-0" WHERE id = ?`,
         ['rollback-new']
       );
       expect(rows).toHaveLength(0);
@@ -161,7 +161,7 @@ describe('Transaction and Rollback Tests', () => {
         outerExecuted = true;
 
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['nested-outer', '1-test', 0, Date.now(), JSON.stringify({ id: 'nested-outer' })]
         );
 
@@ -170,7 +170,7 @@ describe('Transaction and Rollback Tests', () => {
           innerExecuted = true;
 
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['nested-inner', '1-test', 0, Date.now(), JSON.stringify({ id: 'nested-inner' })]
           );
         });
@@ -181,7 +181,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // Both should be committed
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id IN (?, ?)`,
+        `SELECT id FROM "test-collection-0" WHERE id IN (?, ?)`,
         ['nested-outer', 'nested-inner']
       );
       expect(rows).toHaveLength(2);
@@ -191,14 +191,14 @@ describe('Transaction and Rollback Tests', () => {
       try {
         await ctx.adapter.transaction(async () => {
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['parent-insert', '1-test', 0, Date.now(), JSON.stringify({ id: 'parent-insert' })]
           );
 
           // Nested transaction that fails
           await ctx.adapter.transaction(async () => {
             await ctx.adapter.exec(
-              `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+              `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
               ['child-insert', '1-test', 0, Date.now(), JSON.stringify({ id: 'child-insert' })]
             );
 
@@ -211,7 +211,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // Both inserts should be rolled back
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id IN (?, ?)`,
+        `SELECT id FROM "test-collection-0" WHERE id IN (?, ?)`,
         ['parent-insert', 'child-insert']
       );
       expect(rows).toHaveLength(0);
@@ -313,7 +313,7 @@ describe('Transaction and Rollback Tests', () => {
     test('transaction returns value from callback', async () => {
       const result = await ctx.adapter.transaction(async () => {
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['return-test', '1-test', 0, Date.now(), JSON.stringify({ id: 'return-test' })]
         );
 
@@ -326,7 +326,7 @@ describe('Transaction and Rollback Tests', () => {
     test('transaction returns void when callback returns nothing', async () => {
       const result = await ctx.adapter.transaction(async () => {
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['void-test', '1-test', 0, Date.now(), JSON.stringify({ id: 'void-test' })]
         );
       });
@@ -443,7 +443,7 @@ describe('Transaction and Rollback Tests', () => {
       const transactionPromises = Array.from({ length: 5 }, (_, i) =>
         ctx.adapter.transaction(async () => {
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             [`concurrent-tx-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `concurrent-tx-${i}` })]
           );
           return i;
@@ -456,7 +456,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // Verify all inserts succeeded
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id LIKE 'concurrent-tx-%'`,
+        `SELECT id FROM "test-collection-0" WHERE id LIKE 'concurrent-tx-%'`,
         []
       );
       expect(rows).toHaveLength(5);
@@ -474,7 +474,7 @@ describe('Transaction and Rollback Tests', () => {
           }
 
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             [`concurrent-fail-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `concurrent-fail-${i}` })]
           );
           return i;
@@ -492,7 +492,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // Only successful inserts should be present
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id LIKE 'concurrent-fail-%'`,
+        `SELECT id FROM "test-collection-0" WHERE id LIKE 'concurrent-fail-%'`,
         []
       );
       expect(rows).toHaveLength(7);
@@ -508,7 +508,7 @@ describe('Transaction and Rollback Tests', () => {
       await ctx.adapter.transaction(async () => {
         // Insert some docs as part of migration
         await ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['migration-doc-1', '1-test', 0, Date.now(), JSON.stringify({ id: 'migration-doc-1' })]
         );
 
@@ -517,7 +517,7 @@ describe('Transaction and Rollback Tests', () => {
           // Each of these would be a separate bulkWrite in RxDB
           await ctx.adapter.transaction(async () => {
             await ctx.adapter.exec(
-              `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+              `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
               [`migration-nested-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `migration-nested-${i}` })]
             );
             results.push(i);
@@ -531,7 +531,7 @@ describe('Transaction and Rollback Tests', () => {
 
       // All inserts should be committed
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id LIKE 'migration-%'`,
+        `SELECT id FROM "test-collection-0" WHERE id LIKE 'migration-%'`,
         []
       );
       expect(rows).toHaveLength(4);
@@ -546,7 +546,7 @@ describe('Transaction and Rollback Tests', () => {
         promises.push(
           ctx.adapter.transaction(async () => {
             await ctx.adapter.exec(
-              `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+              `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
               [`rapid-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `rapid-${i}` })]
             );
           })
@@ -556,7 +556,7 @@ describe('Transaction and Rollback Tests', () => {
       await Promise.all(promises);
 
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id LIKE 'rapid-%'`,
+        `SELECT id FROM "test-collection-0" WHERE id LIKE 'rapid-%'`,
         []
       );
       expect(rows).toHaveLength(iterations);

@@ -215,6 +215,14 @@ export class RxStorageInstanceSQLite<RxDocType>
    */
   public readonly ftsConfig: FullTextSearchConfig | null;
 
+  /**
+   * The actual SQLite table name, which includes the schema version.
+   * This follows RxDB's convention used by other storage implementations
+   * (Dexie, MongoDB, LokiJS, DenoKV) to support schema migrations.
+   * Format: collectionName-schemaVersion (e.g., "heroes-0", "heroes-1")
+   */
+  public readonly tableName: string;
+
   private _closed = false;
   private _changeEventSubject = new Subject<
     EventBulk<RxStorageChangeEvent<RxDocumentData<RxDocType>>, RxStorageDefaultCheckpoint>
@@ -243,6 +251,9 @@ export class RxStorageInstanceSQLite<RxDocType>
       closed: false,
     };
 
+    // Generate versioned table name (following RxDB convention)
+    this.tableName = `${collectionName}-${schema.version}`;
+
     // Extract FTS configuration from schema
     this.ftsConfig = extractFTSConfig<RxDocType>(this.schema);
   }
@@ -251,18 +262,18 @@ export class RxStorageInstanceSQLite<RxDocType>
    * Initialize the storage instance - create tables and indexes
    */
   async initialize(): Promise<void> {
-    // Create main documents table
-    await this.adapter.exec(getCreateTableSQL(this.collectionName));
+    // Create main documents table (using versioned table name)
+    await this.adapter.exec(getCreateTableSQL(this.tableName));
 
     // Create indexes
-    const indexStatements = getCreateIndexSQL(this.collectionName, this.schema);
+    const indexStatements = getCreateIndexSQL(this.tableName, this.schema);
     for (const sql of indexStatements) {
       await this.adapter.exec(sql);
     }
 
     // Create attachments table if schema has attachments
     if (this.schema.attachments) {
-      await this.adapter.exec(getCreateAttachmentsTableSQL(this.collectionName));
+      await this.adapter.exec(getCreateAttachmentsTableSQL(this.tableName));
     }
 
     // Create FTS5 table and triggers if full-text search is enabled
@@ -279,10 +290,10 @@ export class RxStorageInstanceSQLite<RxDocType>
 
     try {
       // Create FTS5 virtual table
-      await this.adapter.exec(getCreateFTSTableSQL(this.collectionName, this.ftsConfig));
+      await this.adapter.exec(getCreateFTSTableSQL(this.tableName, this.ftsConfig));
 
       // Create triggers for automatic sync
-      const triggers = getCreateFTSTriggerSQL(this.collectionName, this.ftsConfig);
+      const triggers = getCreateFTSTriggerSQL(this.tableName, this.ftsConfig);
       for (const sql of triggers) {
         await this.adapter.exec(sql);
       }
@@ -290,12 +301,12 @@ export class RxStorageInstanceSQLite<RxDocType>
       // Populate FTS table if there's existing data
       // (This handles re-initialization scenarios)
       const countResult = await this.adapter.query<{ count: number }>(
-        `SELECT COUNT(*) as count FROM "${this.collectionName}" WHERE deleted = 0`,
+        `SELECT COUNT(*) as count FROM "${this.tableName}" WHERE deleted = 0`,
         []
       );
 
       const ftsCountResult = await this.adapter.query<{ count: number }>(
-        `SELECT COUNT(*) as count FROM "${this.collectionName}_fts"`,
+        `SELECT COUNT(*) as count FROM "${this.tableName}_fts"`,
         []
       );
 
@@ -303,7 +314,7 @@ export class RxStorageInstanceSQLite<RxDocType>
       const mainCount = countResult[0]?.count ?? 0;
       const ftsCount = ftsCountResult[0]?.count ?? 0;
       if (mainCount > 0 && ftsCount === 0 && this.ftsConfig) {
-        await this.adapter.exec(getPopulateFTSSQL(this.collectionName, this.ftsConfig));
+        await this.adapter.exec(getPopulateFTSSQL(this.tableName, this.ftsConfig));
       }
     } catch (err) {
       // FTS5 might not be available on all SQLite builds
@@ -441,7 +452,7 @@ export class RxStorageInstanceSQLite<RxDocType>
 
     // Check for existing document
     const existingDocs = await this.adapter.query<DocumentRow>(
-      `SELECT * FROM "${this.collectionName}" WHERE id = ?`,
+      `SELECT * FROM "${this.tableName}" WHERE id = ?`,
       [docId]
     );
     const existingDoc = existingDocs[0];
@@ -509,7 +520,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     // Insert or update
     if (existingDoc) {
       await this.adapter.exec(
-        `UPDATE "${this.collectionName}"
+        `UPDATE "${this.tableName}"
          SET revision = ?, deleted = ?, last_write_time = ?, data = ?
          WHERE id = ?`,
         [
@@ -522,7 +533,7 @@ export class RxStorageInstanceSQLite<RxDocType>
       );
     } else {
       await this.adapter.exec(
-        `INSERT INTO "${this.collectionName}" (id, revision, deleted, last_write_time, data)
+        `INSERT INTO "${this.tableName}" (id, revision, deleted, last_write_time, data)
          VALUES (?, ?, ?, ?, ?)`,
         [
           docId,
@@ -591,7 +602,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     for (const attachmentId of previousAttachmentIds) {
       if (!newAttachmentIds.has(attachmentId)) {
         await this.adapter.exec(
-          `DELETE FROM "${this.collectionName}_attachments" WHERE doc_id = ? AND attachment_id = ?`,
+          `DELETE FROM "${this.tableName}_attachments" WHERE doc_id = ? AND attachment_id = ?`,
           [docId, attachmentId]
         );
       }
@@ -612,7 +623,7 @@ export class RxStorageInstanceSQLite<RxDocType>
         if (previousAttachment) {
           // Update existing attachment
           await this.adapter.exec(
-            `UPDATE "${this.collectionName}_attachments"
+            `UPDATE "${this.tableName}_attachments"
              SET digest = ?, length = ?, type = ?, data = ?
              WHERE doc_id = ? AND attachment_id = ?`,
             [
@@ -627,7 +638,7 @@ export class RxStorageInstanceSQLite<RxDocType>
         } else {
           // Insert new attachment
           await this.adapter.exec(
-            `INSERT INTO "${this.collectionName}_attachments" (doc_id, attachment_id, digest, length, type, data)
+            `INSERT INTO "${this.tableName}_attachments" (doc_id, attachment_id, digest, length, type, data)
              VALUES (?, ?, ?, ?, ?, ?)`,
             [
               docId,
@@ -644,7 +655,7 @@ export class RxStorageInstanceSQLite<RxDocType>
         // but handle it gracefully by inserting with empty data
         const attachmentMeta = attachment as AttachmentMeta;
         await this.adapter.exec(
-          `INSERT INTO "${this.collectionName}_attachments" (doc_id, attachment_id, digest, length, type, data)
+          `INSERT INTO "${this.tableName}_attachments" (doc_id, attachment_id, digest, length, type, data)
            VALUES (?, ?, ?, ?, ?, ?)`,
           [
             docId,
@@ -687,7 +698,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     }
 
     const placeholders = ids.map(() => '?').join(', ');
-    let sql = `SELECT data FROM "${this.collectionName}" WHERE id IN (${placeholders})`;
+    let sql = `SELECT data FROM "${this.tableName}" WHERE id IN (${placeholders})`;
 
     if (!withDeleted) {
       sql += ' AND deleted = 0';
@@ -729,12 +740,12 @@ export class RxStorageInstanceSQLite<RxDocType>
       sort: query.sort as any,
       skip: query.skip,
       limit: query.limit,
-      collectionName: this.collectionName,
+      collectionName: this.tableName,
       ftsFields: this.ftsConfig?.fields,
     });
 
     const { sql, params } = buildSelectQuery(
-      this.collectionName,
+      this.tableName,
       translated,
       'data'
     );
@@ -772,10 +783,10 @@ export class RxStorageInstanceSQLite<RxDocType>
     const finalSelector = { ...selector, _deleted: { $ne: true } };
 
     const translated = translateMangoToSQL(finalSelector as any, {
-      collectionName: this.collectionName,
+      collectionName: this.tableName,
       ftsFields: this.ftsConfig?.fields,
     });
-    const { sql, params } = buildCountQuery(this.collectionName, translated);
+    const { sql, params } = buildCountQuery(this.tableName, translated);
 
     const rows = await this.adapter.query<{ count: number }>(sql, params);
     const count = rows[0]?.count ?? 0;
@@ -827,7 +838,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     if (checkpoint) {
       // Get documents after the checkpoint
       sql = `
-        SELECT data FROM "${this.collectionName}"
+        SELECT data FROM "${this.tableName}"
         WHERE last_write_time > ?
         OR (last_write_time = ? AND id > ?)
         ORDER BY last_write_time ASC, id ASC
@@ -837,7 +848,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     } else {
       // Get all documents from the beginning
       sql = `
-        SELECT data FROM "${this.collectionName}"
+        SELECT data FROM "${this.tableName}"
         ORDER BY last_write_time ASC, id ASC
         LIMIT ?
       `;
@@ -886,7 +897,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     }
 
     const rows = await this.adapter.query<{ data: string; digest: string }>(
-      `SELECT data, digest FROM "${this.collectionName}_attachments"
+      `SELECT data, digest FROM "${this.tableName}_attachments"
        WHERE doc_id = ? AND attachment_id = ?`,
       [documentId, attachmentId]
     );
@@ -937,9 +948,9 @@ export class RxStorageInstanceSQLite<RxDocType>
     if (this.schema.attachments) {
       // Delete attachments for documents that will be cleaned up
       await this.adapter.exec(
-        `DELETE FROM "${this.collectionName}_attachments"
+        `DELETE FROM "${this.tableName}_attachments"
          WHERE doc_id IN (
-           SELECT id FROM "${this.collectionName}"
+           SELECT id FROM "${this.tableName}"
            WHERE deleted = 1 AND last_write_time < ?
          )`,
         [cutoffTime]
@@ -947,7 +958,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     }
 
     const result = await this.adapter.exec(
-      `DELETE FROM "${this.collectionName}"
+      `DELETE FROM "${this.tableName}"
        WHERE deleted = 1 AND last_write_time < ?`,
       [cutoffTime]
     );
@@ -1005,7 +1016,7 @@ export class RxStorageInstanceSQLite<RxDocType>
 
     // Drop FTS tables and triggers if they exist
     if (this.ftsConfig) {
-      const dropStatements = getDropFTSSQL(this.collectionName);
+      const dropStatements = getDropFTSSQL(this.tableName);
       for (const sql of dropStatements) {
         try {
           await this.adapter.exec(sql);
@@ -1015,9 +1026,9 @@ export class RxStorageInstanceSQLite<RxDocType>
       }
     }
 
-    await this.adapter.exec(`DROP TABLE IF EXISTS "${this.collectionName}"`);
+    await this.adapter.exec(`DROP TABLE IF EXISTS "${this.tableName}"`);
     await this.adapter.exec(
-      `DROP TABLE IF EXISTS "${this.collectionName}_attachments"`
+      `DROP TABLE IF EXISTS "${this.tableName}_attachments"`
     );
 
     this._closed = true;

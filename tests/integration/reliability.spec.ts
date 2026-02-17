@@ -117,7 +117,7 @@ describe('Reliability and Recovery Tests', () => {
         { name: 'sqlite', rxdbVersion: '15.0.0' },
         {
           databaseName: dbName,
-          collectionName: 'test-collection',
+          collectionName: 'test-collection-0',
           schema: simpleSchema,
           options: {} as any,
           devMode: true,
@@ -148,7 +148,7 @@ describe('Reliability and Recovery Tests', () => {
         { name: 'sqlite', rxdbVersion: '15.0.0' },
         {
           databaseName: dbName,
-          collectionName: 'test-collection',
+          collectionName: 'test-collection-0',
           schema: simpleSchema,
           options: {} as any,
           devMode: true,
@@ -188,7 +188,7 @@ describe('Reliability and Recovery Tests', () => {
       try {
         await ctx.adapter.transaction(async () => {
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['temp-doc', '1-test', 0, Date.now(), JSON.stringify({ id: 'temp-doc' })]
           );
           throw new Error('Intentional failure');
@@ -199,7 +199,7 @@ describe('Reliability and Recovery Tests', () => {
 
       // Adapter should still be usable
       const result = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection"`,
+        `SELECT id FROM "test-collection-0"`,
         []
       );
       expect(result).toHaveLength(1);
@@ -235,7 +235,7 @@ describe('Reliability and Recovery Tests', () => {
       // Try to insert with same primary key via raw SQL (bypassing conflict detection)
       await expect(
         ctx.adapter.exec(
-          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
           ['unique-test', '1-new', 0, Date.now(), JSON.stringify({ id: 'unique-test' })]
         )
       ).rejects.toThrow();
@@ -291,11 +291,11 @@ describe('Reliability and Recovery Tests', () => {
       try {
         await ctx.adapter.transaction(async () => {
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['partial-1', '1-test', 0, Date.now(), JSON.stringify({ id: 'partial-1' })]
           );
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['partial-2', '1-test', 0, Date.now(), JSON.stringify({ id: 'partial-2' })]
           );
           // Force failure
@@ -307,7 +307,7 @@ describe('Reliability and Recovery Tests', () => {
 
       // Neither document should exist
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id IN (?, ?)`,
+        `SELECT id FROM "test-collection-0" WHERE id IN (?, ?)`,
         ['partial-1', 'partial-2']
       );
       expect(rows).toHaveLength(0);
@@ -317,13 +317,13 @@ describe('Reliability and Recovery Tests', () => {
       try {
         await ctx.adapter.transaction(async () => {
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             ['outer-doc', '1-test', 0, Date.now(), JSON.stringify({ id: 'outer-doc' })]
           );
 
           await ctx.adapter.transaction(async () => {
             await ctx.adapter.exec(
-              `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+              `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
               ['inner-doc', '1-test', 0, Date.now(), JSON.stringify({ id: 'inner-doc' })]
             );
             throw new Error('Inner transaction failed');
@@ -335,7 +335,7 @@ describe('Reliability and Recovery Tests', () => {
 
       // Both should be rolled back
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id IN (?, ?)`,
+        `SELECT id FROM "test-collection-0" WHERE id IN (?, ?)`,
         ['outer-doc', 'inner-doc']
       );
       expect(rows).toHaveLength(0);
@@ -441,7 +441,7 @@ describe('Reliability and Recovery Tests', () => {
         ctx.adapter.transaction(async () => {
           // Each transaction does some work
           await ctx.adapter.exec(
-            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO "test-collection-0" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
             [`queue-test-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `queue-test-${i}` })]
           );
           results.push(i);
@@ -456,7 +456,7 @@ describe('Reliability and Recovery Tests', () => {
 
       // All documents should exist
       const rows = await ctx.adapter.query<{ id: string }>(
-        `SELECT id FROM "test-collection" WHERE id LIKE 'queue-test-%'`,
+        `SELECT id FROM "test-collection-0" WHERE id LIKE 'queue-test-%'`,
         []
       );
       expect(rows).toHaveLength(10);
@@ -607,7 +607,7 @@ describe('Reliability and Recovery Tests', () => {
 
       // Table should not exist
       await expect(
-        ctx.adapter.query(`SELECT * FROM "test-collection"`, [])
+        ctx.adapter.query(`SELECT * FROM "test-collection-0"`, [])
       ).rejects.toThrow();
     });
   });
