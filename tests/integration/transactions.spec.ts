@@ -429,4 +429,137 @@ describe('Transaction and Rollback Tests', () => {
       });
     });
   });
+
+  // ============================================
+  // Concurrent Transaction Tests (Migration Scenario)
+  // ============================================
+
+  describe('Concurrent Transactions (Migration Scenario)', () => {
+    test('handles multiple concurrent transaction calls', async () => {
+      // This simulates what happens during RxDB migrations when multiple
+      // storage instances try to perform operations concurrently
+
+      // Start multiple transactions at once
+      const transactionPromises = Array.from({ length: 5 }, (_, i) =>
+        ctx.adapter.transaction(async () => {
+          await ctx.adapter.exec(
+            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            [`concurrent-tx-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `concurrent-tx-${i}` })]
+          );
+          return i;
+        })
+      );
+
+      // All should complete without "cannot start a transaction" errors
+      const results = await Promise.all(transactionPromises);
+      expect(results).toEqual([0, 1, 2, 3, 4]);
+
+      // Verify all inserts succeeded
+      const rows = await ctx.adapter.query<{ id: string }>(
+        `SELECT id FROM "test-collection" WHERE id LIKE 'concurrent-tx-%'`,
+        []
+      );
+      expect(rows).toHaveLength(5);
+    });
+
+    test('concurrent transactions with some failures', async () => {
+      let failCount = 0;
+      let successCount = 0;
+
+      const transactionPromises = Array.from({ length: 10 }, (_, i) =>
+        ctx.adapter.transaction(async () => {
+          // Every third transaction fails
+          if (i % 3 === 2) {
+            throw new Error(`Transaction ${i} failed intentionally`);
+          }
+
+          await ctx.adapter.exec(
+            `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+            [`concurrent-fail-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `concurrent-fail-${i}` })]
+          );
+          return i;
+        }).then(
+          () => { successCount++; },
+          () => { failCount++; }
+        )
+      );
+
+      await Promise.all(transactionPromises);
+
+      // Some should succeed, some should fail, but no "cannot start transaction" errors
+      expect(successCount).toBe(7); // indices 0,1,3,4,6,7,9
+      expect(failCount).toBe(3);   // indices 2,5,8
+
+      // Only successful inserts should be present
+      const rows = await ctx.adapter.query<{ id: string }>(
+        `SELECT id FROM "test-collection" WHERE id LIKE 'concurrent-fail-%'`,
+        []
+      );
+      expect(rows).toHaveLength(7);
+    });
+
+    test('nested concurrent transactions in migration-like scenario', async () => {
+      // This simulates RxDB migration where bulkWrite operations
+      // (which use transactions) happen while other operations are running
+
+      const results: number[] = [];
+
+      // Outer "migration" transaction
+      await ctx.adapter.transaction(async () => {
+        // Insert some docs as part of migration
+        await ctx.adapter.exec(
+          `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+          ['migration-doc-1', '1-test', 0, Date.now(), JSON.stringify({ id: 'migration-doc-1' })]
+        );
+
+        // Simulate nested bulkWrite-like operations
+        const nestedOps = Array.from({ length: 3 }, async (_, i) => {
+          // Each of these would be a separate bulkWrite in RxDB
+          await ctx.adapter.transaction(async () => {
+            await ctx.adapter.exec(
+              `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+              [`migration-nested-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `migration-nested-${i}` })]
+            );
+            results.push(i);
+          });
+        });
+
+        await Promise.all(nestedOps);
+      });
+
+      expect(results).toHaveLength(3);
+
+      // All inserts should be committed
+      const rows = await ctx.adapter.query<{ id: string }>(
+        `SELECT id FROM "test-collection" WHERE id LIKE 'migration-%'`,
+        []
+      );
+      expect(rows).toHaveLength(4);
+    });
+
+    test('rapid transaction start/complete cycles', async () => {
+      // This tests the transaction queue under rapid succession
+      const iterations = 20;
+      const promises: Promise<void>[] = [];
+
+      for (let i = 0; i < iterations; i++) {
+        promises.push(
+          ctx.adapter.transaction(async () => {
+            await ctx.adapter.exec(
+              `INSERT INTO "test-collection" (id, revision, deleted, last_write_time, data) VALUES (?, ?, ?, ?, ?)`,
+              [`rapid-${i}`, '1-test', 0, Date.now(), JSON.stringify({ id: `rapid-${i}` })]
+            );
+          })
+        );
+      }
+
+      await Promise.all(promises);
+
+      const rows = await ctx.adapter.query<{ id: string }>(
+        `SELECT id FROM "test-collection" WHERE id LIKE 'rapid-%'`,
+        []
+      );
+      expect(rows).toHaveLength(iterations);
+    });
+  });
 });

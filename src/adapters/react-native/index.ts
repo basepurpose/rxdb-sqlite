@@ -59,7 +59,16 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
 
   private _db: ExpoSQLiteDatabase | null = null;
   private _expoSqlite: ExpoSQLite | null = null;
-  private _inTransaction = false;
+  /**
+   * Track our own transaction depth for nested transaction calls.
+   * This is separate from expo-sqlite's internal state.
+   */
+  private _transactionDepth = 0;
+  /**
+   * Queue for serializing transaction access.
+   * Prevents concurrent transactions which expo-sqlite doesn't support.
+   */
+  private _transactionQueue: Promise<unknown> = Promise.resolve();
 
   async open(databaseName: string, options?: SQLiteStorageOptions): Promise<void> {
     this.ensureNotOpen();
@@ -156,23 +165,59 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
     this.ensureOpen();
 
-    // Check if we're already in a transaction
-    if (this._inTransaction) {
-      // Already in a transaction, just execute the function
+    // If we're already in a transaction (nested call), just execute the function
+    if (this._transactionDepth > 0) {
+      this.debug('Nested transaction detected, executing inline');
       return fn();
     }
 
-    this._inTransaction = true;
+    // Serialize transaction access by chaining on the queue
+    // This prevents "cannot start a transaction within a transaction" errors
+    // when multiple async operations try to start transactions concurrently
+    const execute = async (): Promise<T> => {
+      // Double-check: if expo-sqlite is already in a transaction (shouldn't happen
+      // with proper queue serialization, but check to be safe)
+      try {
+        const alreadyInTransaction = await this._db!.isInTransactionAsync();
+        if (alreadyInTransaction) {
+          this.debug('expo-sqlite already in transaction, executing inline');
+          return fn();
+        }
+      } catch {
+        // isInTransactionAsync might not be available in older expo-sqlite versions
+        // Continue with normal transaction handling
+      }
 
-    try {
-      // Use expo-sqlite's withTransactionAsync for proper transaction handling
-      const result = await this._db!.withTransactionAsync(async () => {
-        return fn();
-      });
-      return result;
-    } finally {
-      this._inTransaction = false;
-    }
+      this._transactionDepth++;
+      this.debug('Starting transaction, depth:', this._transactionDepth);
+
+      try {
+        // Use expo-sqlite's withTransactionAsync for proper transaction handling
+        const result = await this._db!.withTransactionAsync(async () => {
+          return fn();
+        });
+        return result;
+      } finally {
+        this._transactionDepth--;
+        this.debug('Transaction complete, depth:', this._transactionDepth);
+      }
+    };
+
+    // Chain this transaction on the queue
+    // Use a new variable to properly capture the result
+    const resultPromise = this._transactionQueue.then(
+      () => execute(),
+      // Even if previous transaction failed, try to execute this one
+      () => execute()
+    );
+
+    // Update the queue to wait for this transaction
+    // Important: we need to catch errors so the queue doesn't get stuck
+    this._transactionQueue = resultPromise.catch(() => {
+      // Swallow errors in the queue chain - they're propagated via resultPromise
+    });
+
+    return resultPromise;
   }
 
   async close(): Promise<void> {
@@ -182,6 +227,13 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
 
     this.debug('Closing database');
 
+    // Wait for any pending transactions to complete before closing
+    try {
+      await this._transactionQueue;
+    } catch {
+      // Ignore errors from pending transactions during close
+    }
+
     try {
       await this._db.closeAsync();
     } catch (err) {
@@ -190,6 +242,9 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
 
     this._db = null;
     this._isOpen = false;
+    // Reset transaction state
+    this._transactionDepth = 0;
+    this._transactionQueue = Promise.resolve();
   }
 
   async remove(): Promise<void> {
