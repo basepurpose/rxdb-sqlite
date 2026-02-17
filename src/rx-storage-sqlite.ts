@@ -30,6 +30,7 @@ import {
   RxStorageInstanceSQLite,
   createSQLiteStorageInstance,
 } from './rx-storage-instance-sqlite.js';
+import { logger } from './logger.js';
 
 /**
  * Shared database connections per database name
@@ -61,16 +62,47 @@ export class RxStorageSQLite
   async createStorageInstance<RxDocType>(
     params: RxStorageInstanceCreationParams<RxDocType, SQLiteInstanceCreationOptions>
   ): Promise<RxStorageInstanceSQLite<RxDocType>> {
-    const { databaseName } = params;
+    const { databaseName, collectionName, schema } = params;
+
+    logger.debug(`createStorageInstance START: ${collectionName} v${schema.version} in ${databaseName}`);
 
     // Get or create database connection
     let adapter = DATABASE_CONNECTIONS.get(databaseName);
 
     if (!adapter) {
+      logger.debug(`Creating new adapter for ${databaseName}`);
       adapter = this.adapterFactory(this.options);
+      logger.debug(`Opening database ${databaseName}...`);
       await adapter.open(databaseName, this.options);
+      logger.debug(`Database opened successfully`);
+
+      // List all tables for debugging
+      try {
+        const tables = await adapter.query<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
+          []
+        );
+        logger.debug(`Existing tables:`, tables.map(t => t.name));
+
+        // Dump _rxdb_internal-0 contents for debugging migration issues
+        if (tables.some(t => t.name === '_rxdb_internal-0')) {
+          const internalDocs = await adapter.query<{ id: string; data: string }>(
+            'SELECT id, data FROM "_rxdb_internal-0"',
+            []
+          );
+          logger.debug(`_rxdb_internal-0 contents (${internalDocs.length} docs):`);
+          for (const doc of internalDocs) {
+            logger.debug(`  - ${doc.id}`);
+          }
+        }
+      } catch (e) {
+        logger.debug(`Could not list tables:`, e);
+      }
+
       DATABASE_CONNECTIONS.set(databaseName, adapter);
       DATABASE_INSTANCE_COUNT.set(databaseName, 0);
+    } else {
+      logger.debug(`Reusing existing adapter for ${databaseName}`);
     }
 
     // Increment instance count
@@ -78,11 +110,13 @@ export class RxStorageSQLite
     DATABASE_INSTANCE_COUNT.set(databaseName, currentCount + 1);
 
     // Create the storage instance
+    logger.debug(`Creating storage instance for ${collectionName}...`);
     const instance = await createSQLiteStorageInstance<RxDocType>(
       this,
       params,
       adapter
     );
+    logger.debug(`Storage instance created for ${collectionName}`);
 
     // Set up cleanup on close with proper error handling
     const originalClose = instance.close.bind(instance);
@@ -110,7 +144,7 @@ export class RxStorageSQLite
           await adapter!.close();
         } catch (adapterErr) {
           // Log but don't throw - cleanup is best effort
-          console.error('[RxStorageSQLite] Error closing adapter:', adapterErr);
+          logger.error('Error closing adapter:', adapterErr);
         }
       } else {
         DATABASE_INSTANCE_COUNT.set(databaseName, newCount);

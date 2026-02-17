@@ -58,6 +58,7 @@ import {
   validateLimit,
   validateCheckpoint,
 } from './validation.js';
+import { logger } from './logger.js';
 
 /**
  * Internal document row as stored in SQLite
@@ -262,24 +263,36 @@ export class RxStorageInstanceSQLite<RxDocType>
    * Initialize the storage instance - create tables and indexes
    */
   async initialize(): Promise<void> {
+    logger.debug(`initialize() START for ${this.tableName}`);
+
     // Create main documents table (using versioned table name)
+    logger.debug(`Creating table ${this.tableName}...`);
     await this.adapter.exec(getCreateTableSQL(this.tableName));
+    logger.debug(`Table created`);
 
     // Create indexes
     const indexStatements = getCreateIndexSQL(this.tableName, this.schema);
+    logger.debug(`Creating ${indexStatements.length} indexes...`);
     for (const sql of indexStatements) {
       await this.adapter.exec(sql);
     }
+    logger.debug(`Indexes created`);
 
     // Create attachments table if schema has attachments
     if (this.schema.attachments) {
+      logger.debug(`Creating attachments table...`);
       await this.adapter.exec(getCreateAttachmentsTableSQL(this.tableName));
+      logger.debug(`Attachments table created`);
     }
 
     // Create FTS5 table and triggers if full-text search is enabled
     if (this.ftsConfig) {
+      logger.debug(`Initializing FTS...`);
       await this._initializeFTS();
+      logger.debug(`FTS initialized`);
     }
+
+    logger.debug(`initialize() DONE for ${this.tableName}`);
   }
 
   /**
@@ -335,6 +348,9 @@ export class RxStorageInstanceSQLite<RxDocType>
     documentWrites: BulkWriteRow<RxDocType>[],
     context: string
   ): Promise<RxStorageBulkWriteResponse<RxDocType>> {
+    logger.debug(`bulkWrite() START: ${this.tableName}, ${documentWrites.length} docs, context="${context}"`,
+      documentWrites.map(w => w.document[this.primaryPath]));
+
     if (this._closed) {
       throw createStorageError(
         SQLiteErrorCodes.STORAGE_CLOSED,
@@ -351,6 +367,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     const errors: RxStorageWriteError<RxDocType>[] = [];
 
     if (documentWrites.length === 0) {
+      logger.debug(`bulkWrite() DONE: empty write`);
       return { error: errors };
     }
 
@@ -413,6 +430,10 @@ export class RxStorageInstanceSQLite<RxDocType>
       });
     }
 
+    if (errors.length > 0) {
+      logger.debug(`bulkWrite() errors:`, errors.map(e => ({ id: e.documentId, status: e.status })));
+    }
+    logger.debug(`bulkWrite() DONE: ${this.tableName}, success=${successDocs.length}, errors=${errors.length}, eventsEmitted=${events.length}`);
     return { error: errors };
   }
 
@@ -678,6 +699,8 @@ export class RxStorageInstanceSQLite<RxDocType>
     ids: string[],
     withDeleted: boolean
   ): Promise<RxDocumentData<RxDocType>[]> {
+    logger.debug(`findDocumentsById() START: ${this.tableName}, ids=${JSON.stringify(ids)}, withDeleted=${withDeleted}`);
+
     if (this._closed) {
       throw createStorageError(
         SQLiteErrorCodes.STORAGE_CLOSED,
@@ -694,6 +717,7 @@ export class RxStorageInstanceSQLite<RxDocType>
     validateNonEmptyArray<string>(ids, 'ids');
 
     if (ids.length === 0) {
+      logger.debug(`findDocumentsById() DONE: empty ids`);
       return [];
     }
 
@@ -706,6 +730,7 @@ export class RxStorageInstanceSQLite<RxDocType>
 
     const rows = await this.adapter.query<{ data: string }>(sql, ids);
 
+    logger.debug(`findDocumentsById() DONE: ${this.tableName}, found ${rows.length} docs`);
     return rows.map((row) => JSON.parse(row.data) as RxDocumentData<RxDocType>);
   }
 
@@ -715,6 +740,8 @@ export class RxStorageInstanceSQLite<RxDocType>
   async query(
     preparedQuery: PreparedQuery<RxDocType>
   ): Promise<RxStorageQueryResult<RxDocType>> {
+    logger.debug(`query() START: ${this.tableName}`);
+
     if (this._closed) {
       throw createStorageError(
         SQLiteErrorCodes.STORAGE_CLOSED,
@@ -755,6 +782,7 @@ export class RxStorageInstanceSQLite<RxDocType>
       (row) => JSON.parse(row.data) as RxDocumentData<RxDocType>
     );
 
+    logger.debug(`query() DONE: ${this.tableName}, ${documents.length} docs`);
     return { documents };
   }
 
@@ -800,7 +828,24 @@ export class RxStorageInstanceSQLite<RxDocType>
   changeStream(): Observable<
     EventBulk<RxStorageChangeEvent<RxDocumentData<RxDocType>>, RxStorageDefaultCheckpoint>
   > {
-    return this._changeEventSubject.asObservable();
+    logger.debug(`changeStream() called for ${this.tableName}`);
+    // Wrap to log subscriptions
+    const observable = this._changeEventSubject.asObservable();
+    return new Observable((subscriber) => {
+      logger.debug(`changeStream() SUBSCRIBED for ${this.tableName}`);
+      const subscription = observable.subscribe({
+        next: (value) => {
+          logger.debug(`changeStream() EMIT for ${this.tableName}:`, value.events.length, 'events');
+          subscriber.next(value);
+        },
+        error: (err) => subscriber.error(err),
+        complete: () => subscriber.complete(),
+      });
+      return () => {
+        logger.debug(`changeStream() UNSUBSCRIBED for ${this.tableName}`);
+        subscription.unsubscribe();
+      };
+    });
   }
 
   /**
@@ -814,6 +859,8 @@ export class RxStorageInstanceSQLite<RxDocType>
     documents: RxDocumentData<RxDocType>[];
     checkpoint: RxStorageDefaultCheckpoint;
   }> {
+    logger.debug(`getChangedDocumentsSince() START: ${this.tableName}, limit=${limit}, checkpoint=${JSON.stringify(checkpoint)}`);
+
     if (this._closed) {
       throw createStorageError(
         SQLiteErrorCodes.STORAGE_CLOSED,
@@ -855,7 +902,10 @@ export class RxStorageInstanceSQLite<RxDocType>
       params = [limit];
     }
 
+    logger.debug(`getChangedDocumentsSince() querying...`);
     const rows = await this.adapter.query<{ data: string }>(sql, params);
+    logger.debug(`getChangedDocumentsSince() got ${rows.length} rows`);
+
     const documents = rows.map(
       (row) => JSON.parse(row.data) as RxDocumentData<RxDocType>
     );
@@ -871,6 +921,7 @@ export class RxStorageInstanceSQLite<RxDocType>
       newCheckpoint = checkpoint ?? { id: '', lwt: 0 };
     }
 
+    logger.debug(`getChangedDocumentsSince() DONE: ${documents.length} docs, newCheckpoint=${JSON.stringify(newCheckpoint)}`);
     return { documents, checkpoint: newCheckpoint };
   }
 
@@ -971,6 +1022,7 @@ export class RxStorageInstanceSQLite<RxDocType>
    * Conflict resolution tasks (for replication)
    */
   conflictResultionTasks(): Observable<RxConflictResultionTask<RxDocType>> {
+    logger.debug(`conflictResultionTasks() called for ${this.tableName}`);
     // SQLite storage doesn't emit conflict resolution tasks
     // Conflicts are handled during write
     return new Subject<RxConflictResultionTask<RxDocType>>().asObservable();

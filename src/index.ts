@@ -146,6 +146,17 @@ export type {
 } from './index-advisor/index.js';
 
 // ============================================
+// Logger Export
+// ============================================
+
+export {
+  configureLogger,
+  getLoggerConfig,
+  logger,
+  type LogLevel as SQLiteLogLevel,
+} from './logger.js';
+
+// ============================================
 // Default Export
 // ============================================
 

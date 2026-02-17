@@ -34,6 +34,7 @@ import type {
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
 import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
+import { logger } from '../../logger.js';
 
 // Type definitions for expo-sqlite
 interface ExpoSQLiteDatabase {
@@ -83,6 +84,7 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
   private _transactionInProgress = false;
 
   async open(databaseName: string, options?: SQLiteStorageOptions): Promise<void> {
+    logger.debug(`[RN] open() START: ${databaseName}`);
     this.ensureNotOpen();
 
     this._databaseName = databaseName;
@@ -90,9 +92,11 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
 
     // Dynamically import expo-sqlite
     try {
+      logger.debug(`[RN] Importing expo-sqlite...`);
       // @ts-expect-error - expo-sqlite is a peer dependency
       const expoSqlite = await import('expo-sqlite');
       this._expoSqlite = expoSqlite as ExpoSQLite;
+      logger.debug(`[RN] expo-sqlite imported`);
     } catch {
       throw new Error(
         'expo-sqlite is not installed. Please install it with: npx expo install expo-sqlite'
@@ -103,16 +107,19 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     const extension = options?.reactNative?.extension ?? '.db';
     const dbName = databaseName.endsWith(extension) ? databaseName : `${databaseName}${extension}`;
 
-    this.debug('Opening React Native database:', dbName);
+    logger.debug(`[RN] Opening database: ${dbName}`);
 
     // Open the database
     this._db = await this._expoSqlite.openDatabaseAsync(dbName);
+    logger.debug(`[RN] Database opened`);
 
     // Apply PRAGMA settings
+    logger.debug(`[RN] Applying PRAGMA settings...`);
     await this._applyPragmaSettings(options?.pragma);
+    logger.debug(`[RN] PRAGMA settings applied`);
 
     this._isOpen = true;
-    this.debug('React Native database opened successfully');
+    logger.debug(`[RN] open() DONE`);
   }
 
   private async _applyPragmaSettings(pragma?: SQLiteStorageOptions['pragma']): Promise<void> {
@@ -137,23 +144,26 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
   async exec(sql: string, params?: unknown[]): Promise<SQLiteExecResult> {
     this.ensureOpen();
 
-    try {
-      this.debug('Executing SQL:', sql, params);
+    const sqlPreview = sql.length > 80 ? sql.substring(0, 80) + '...' : sql;
+    logger.debug(`[RN] exec() START: ${sqlPreview}`);
 
+    try {
       if (params && params.length > 0) {
         const result = await this._db!.runAsync(sql, ...params);
+        logger.debug(`[RN] exec() DONE: ${result.changes} rows affected`);
         return {
           rowsAffected: result.changes,
           lastInsertId: result.lastInsertRowId,
         };
       } else {
         await this._db!.execAsync(sql);
+        logger.debug(`[RN] exec() DONE`);
         return {
           rowsAffected: 0,
         };
       }
     } catch (err) {
-      this.logError('SQL execution error:', err);
+      logger.error(`[RN] exec() ERROR:`, err);
       throw wrapAdapterError(this.name, 'exec', sql, params, err);
     }
   }
@@ -241,8 +251,8 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     const timeoutWarningInterval = setInterval(() => {
       const elapsed = Date.now() - startTime;
       if (elapsed > 5000) {
-        console.warn(
-          `[ReactNativeSQLiteAdapter] Transaction ${transactionId} has been waiting for ${Math.round(elapsed / 1000)}s. ` +
+        logger.warn(
+          `[RN] Transaction ${transactionId} has been waiting for ${Math.round(elapsed / 1000)}s. ` +
           `Pending: ${this._pendingTransactionCount}, In Progress: ${this._transactionInProgress}, Depth: ${this._transactionDepth}`
         );
       }
