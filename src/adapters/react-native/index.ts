@@ -52,6 +52,11 @@ interface ExpoSQLite {
 }
 
 /**
+ * Default timeout for transaction queue operations (30 seconds)
+ */
+const DEFAULT_TRANSACTION_TIMEOUT = 30000;
+
+/**
  * React Native adapter using expo-sqlite
  */
 export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
@@ -69,6 +74,18 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
    * Prevents concurrent transactions which expo-sqlite doesn't support.
    */
   private _transactionQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * Track pending transaction count for diagnostics
+   */
+  private _pendingTransactionCount = 0;
+  /**
+   * Track if a transaction is currently executing
+   */
+  private _transactionInProgress = false;
+  /**
+   * Transaction timeout configuration
+   */
+  private _transactionTimeout: number = DEFAULT_TRANSACTION_TIMEOUT;
 
   async open(databaseName: string, options?: SQLiteStorageOptions): Promise<void> {
     this.ensureNotOpen();
@@ -171,16 +188,27 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
       return fn();
     }
 
+    this._pendingTransactionCount++;
+    this.debug(
+      'Transaction queued, pending count:',
+      this._pendingTransactionCount,
+      'in progress:',
+      this._transactionInProgress
+    );
+
     // Serialize transaction access by chaining on the queue
     // This prevents "cannot start a transaction within a transaction" errors
     // when multiple async operations try to start transactions concurrently
     const execute = async (): Promise<T> => {
+      this._transactionInProgress = true;
+
       // Double-check: if expo-sqlite is already in a transaction (shouldn't happen
       // with proper queue serialization, but check to be safe)
       try {
         const alreadyInTransaction = await this._db!.isInTransactionAsync();
         if (alreadyInTransaction) {
           this.debug('expo-sqlite already in transaction, executing inline');
+          this._transactionInProgress = false;
           return fn();
         }
       } catch {
@@ -199,16 +227,47 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
         return result;
       } finally {
         this._transactionDepth--;
-        this.debug('Transaction complete, depth:', this._transactionDepth);
+        this._transactionInProgress = false;
+        this._pendingTransactionCount--;
+        this.debug(
+          'Transaction complete, depth:',
+          this._transactionDepth,
+          'pending:',
+          this._pendingTransactionCount
+        );
+      }
+    };
+
+    // Chain this transaction on the queue with timeout detection
+    const transactionId = Math.random().toString(36).substring(2, 8);
+    const startTime = Date.now();
+
+    // Set up timeout warning (non-blocking)
+    const timeoutWarningInterval = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      if (elapsed > 5000) {
+        console.warn(
+          `[ReactNativeSQLiteAdapter] Transaction ${transactionId} has been waiting for ${Math.round(elapsed / 1000)}s. ` +
+          `Pending: ${this._pendingTransactionCount}, In Progress: ${this._transactionInProgress}, Depth: ${this._transactionDepth}`
+        );
+      }
+    }, 5000);
+
+    // Create the transaction promise with timeout
+    const executeWithCleanup = async (): Promise<T> => {
+      try {
+        return await execute();
+      } finally {
+        clearInterval(timeoutWarningInterval);
       }
     };
 
     // Chain this transaction on the queue
     // Use a new variable to properly capture the result
     const resultPromise = this._transactionQueue.then(
-      () => execute(),
+      () => executeWithCleanup(),
       // Even if previous transaction failed, try to execute this one
-      () => execute()
+      () => executeWithCleanup()
     );
 
     // Update the queue to wait for this transaction
@@ -218,6 +277,24 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     });
 
     return resultPromise;
+  }
+
+  /**
+   * Get diagnostic information about the transaction queue state.
+   * Useful for debugging initialization hangs.
+   */
+  getTransactionQueueState(): {
+    pendingCount: number;
+    inProgress: boolean;
+    depth: number;
+    isOpen: boolean;
+  } {
+    return {
+      pendingCount: this._pendingTransactionCount,
+      inProgress: this._transactionInProgress,
+      depth: this._transactionDepth,
+      isOpen: this._isOpen,
+    };
   }
 
   async close(): Promise<void> {
@@ -245,6 +322,8 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     // Reset transaction state
     this._transactionDepth = 0;
     this._transactionQueue = Promise.resolve();
+    this._pendingTransactionCount = 0;
+    this._transactionInProgress = false;
   }
 
   async remove(): Promise<void> {

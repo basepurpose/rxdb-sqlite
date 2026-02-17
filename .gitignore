@@ -45,3 +45,4 @@ yarn-error.log*
 # Test artifacts
 test-results/
 playwright-report/
+.test-dbs/

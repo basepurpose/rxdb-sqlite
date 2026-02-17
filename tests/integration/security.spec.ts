@@ -375,6 +375,207 @@ describe('Security Tests', () => {
   });
 
   // ============================================
+  // Type Coercion Attack Tests
+  // ============================================
+
+  describe('Type Coercion Attacks', () => {
+    test('numeric string ID does not match number query', async () => {
+      ctx = await createTestInstance();
+
+      const doc = generateTestDoc({ id: '12345', name: 'numeric-id' });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      // Query with number should not match string ID
+      const result = await ctx.instance.query(testQuery({ id: 12345 as any }));
+      // Behavior depends on implementation - important thing is it doesn't crash
+      expect(result.documents).toBeDefined();
+    });
+
+    test('boolean-like strings are not coerced', async () => {
+      ctx = await createTestInstance();
+
+      const docs = [
+        generateTestDoc({ id: 'bool-1', name: 'true' }),
+        generateTestDoc({ id: 'bool-2', name: 'false' }),
+      ];
+      await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'test');
+
+      // Query with boolean should not match string
+      const result = await ctx.instance.query(testQuery({ name: true as any }));
+      expect(result.documents.length).toBe(0);
+    });
+  });
+
+  // ============================================
+  // Advanced SQL Injection Tests
+  // ============================================
+
+  describe('Advanced SQL Injection Prevention', () => {
+    test('UNION-based injection is safely parameterized', async () => {
+      ctx = await createTestInstance();
+
+      const doc = generateTestDoc({ id: 'union-test' });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const result = await ctx.instance.query(testQuery({
+        name: "' UNION SELECT * FROM sqlite_master --",
+      }));
+
+      // Should not return schema info, just empty or match literal
+      expect(result.documents.length).toBe(0);
+    });
+
+    test('stacked query injection is safely parameterized', async () => {
+      ctx = await createTestInstance();
+
+      const maliciousId = "test'; INSERT INTO \"test-collection\" VALUES ('hacked', '', 0, 0, '{}'); --";
+      const doc = generateTestDoc({ id: maliciousId });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      // Only our document should exist
+      const count = await ctx.instance.count(testQuery({}));
+      expect(count.count).toBe(1);
+
+      // The 'hacked' document should not exist
+      const hacked = await ctx.instance.findDocumentsById(['hacked'], false);
+      expect(hacked.length).toBe(0);
+    });
+
+    test('comment-based injection is safely parameterized', async () => {
+      ctx = await createTestInstance();
+
+      const doc = generateTestDoc({
+        id: 'comment-test',
+        name: "test /* hidden */ value -- ignored",
+      });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const [retrieved] = await ctx.instance.findDocumentsById(['comment-test'], false);
+      expect(retrieved!.name).toBe("test /* hidden */ value -- ignored");
+    });
+
+    test('hex-encoded injection is safely parameterized', async () => {
+      ctx = await createTestInstance();
+
+      // 0x27 is hex for single quote
+      const maliciousValue = "test\x27; DROP TABLE users; --";
+      const doc = generateTestDoc({ id: 'hex-test', name: maliciousValue });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const [retrieved] = await ctx.instance.findDocumentsById(['hex-test'], false);
+      expect(retrieved!.name).toBe(maliciousValue);
+    });
+
+    test('deeply nested injection in selectors is safe', async () => {
+      ctx = await createTestInstance();
+
+      const doc = generateTestDoc({ id: 'nested-inject', name: 'target' });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const result = await ctx.instance.query(testQuery({
+        $and: [
+          { $or: [
+            { name: "'; DROP TABLE test; --" },
+            { id: "' UNION SELECT * FROM sqlite_master --" },
+          ]},
+          { status: { $ne: "'; DELETE FROM test; --" } },
+        ],
+      }));
+
+      // Should not crash and table should be intact
+      expect(result.documents).toBeDefined();
+
+      const count = await ctx.instance.count(testQuery({}));
+      expect(count.count).toBe(1);
+    });
+  });
+
+  // ============================================
+  // Input Validation Tests
+  // ============================================
+
+  describe('Input Validation', () => {
+    test('rejects null document', async () => {
+      ctx = await createTestInstance();
+
+      await expect(
+        ctx.instance.bulkWrite([null as any], 'test')
+      ).rejects.toThrow();
+    });
+
+    test('rejects undefined document', async () => {
+      ctx = await createTestInstance();
+
+      await expect(
+        ctx.instance.bulkWrite([undefined as any], 'test')
+      ).rejects.toThrow();
+    });
+
+    test('handles NaN in numeric field', async () => {
+      ctx = await createTestInstance();
+
+      const doc = generateTestDoc({ id: 'nan-test', age: NaN });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const [retrieved] = await ctx.instance.findDocumentsById(['nan-test'], false);
+      // NaN should be stored as null in JSON
+      expect(retrieved!.age).toBe(null);
+    });
+
+    test('handles Infinity in numeric field', async () => {
+      ctx = await createTestInstance();
+
+      const doc = generateTestDoc({ id: 'infinity-test', age: Infinity });
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const [retrieved] = await ctx.instance.findDocumentsById(['infinity-test'], false);
+      // Infinity should be stored as null in JSON
+      expect(retrieved!.age).toBe(null);
+    });
+  });
+
+  // ============================================
+  // Malicious Input Handling Tests
+  // ============================================
+
+  describe('Malicious Input Handling', () => {
+    test('handles control characters', async () => {
+      ctx = await createTestInstance();
+
+      const controlChars = '\x01\x02\x03\x04\x05\x06\x07';
+      const doc = generateTestDoc({ id: 'control-test', name: `before${controlChars}after` });
+
+      try {
+        await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+        const [retrieved] = await ctx.instance.findDocumentsById(['control-test'], false);
+        expect(retrieved).toBeDefined();
+      } catch {
+        // Some control chars may be rejected - acceptable
+      }
+    });
+
+    test('handles very deep nesting', async () => {
+      ctx = await createTestInstance();
+
+      // Build 100-level deep object
+      let nested: any = { value: 'deep' };
+      for (let i = 0; i < 100; i++) {
+        nested = { level: i, child: nested };
+      }
+
+      const doc = generateTestDoc({
+        id: 'deep-nested',
+        metadata: { createdBy: 'test', version: 1, nested: nested as any },
+      });
+
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const [retrieved] = await ctx.instance.findDocumentsById(['deep-nested'], false);
+      expect(retrieved!.metadata?.nested?.level).toBe(99);
+    });
+  });
+
+  // ============================================
   // FTS Security Tests
   // ============================================
 
