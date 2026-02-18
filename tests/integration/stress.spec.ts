@@ -667,6 +667,704 @@ describe('Stress and Load Tests', () => {
   });
 
   // ============================================
+  // BRUTAL STRESS TESTS - 100k+ Documents
+  // ============================================
+
+  describe('Brutal Large Dataset Tests (100k+)', () => {
+    test('inserts 100,000 documents in optimized batches', async () => {
+      const totalDocs = 100_000;
+      const batchSize = 1000;
+      const errors: Error[] = [];
+
+      const start = performance.now();
+
+      for (let batch = 0; batch < totalDocs / batchSize; batch++) {
+        try {
+          const docs = Array.from({ length: batchSize }, (_, i) => {
+            const idx = batch * batchSize + i;
+            return generateTestDoc({
+              id: `brutal-100k-${idx}`,
+              age: idx % 100,
+              status: ['active', 'inactive', 'pending', 'archived'][idx % 4],
+              tags: [`tag-${idx % 10}`, `category-${idx % 5}`],
+            });
+          });
+          await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'test');
+
+          // Progress logging every 10k docs
+          if ((batch + 1) * batchSize % 10000 === 0) {
+            const elapsed = ((performance.now() - start) / 1000).toFixed(1);
+            console.log(`  Inserted ${(batch + 1) * batchSize} docs in ${elapsed}s`);
+          }
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      }
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(count.count).toBe(100_000);
+      console.log(`\n  100k insert completed in ${(duration / 1000).toFixed(2)}s`);
+      console.log(`  Throughput: ${((100_000 / duration) * 1000).toFixed(0)} docs/sec`);
+
+      // Should complete within 3 minutes
+      expect(duration).toBeLessThan(180_000);
+    }, 300_000); // 5 minute timeout
+
+    test('queries 50,000 documents with complex filter', async () => {
+      // First insert 50k docs
+      const totalDocs = 50_000;
+      const batchSize = 1000;
+
+      console.log('  Inserting 50k documents...');
+      const insertStart = performance.now();
+
+      for (let batch = 0; batch < totalDocs / batchSize; batch++) {
+        const docs = Array.from({ length: batchSize }, (_, i) => {
+          const idx = batch * batchSize + i;
+          return generateTestDoc({
+            id: `query-50k-${idx}`,
+            age: idx % 100,
+            status: ['active', 'inactive', 'pending', 'archived'][idx % 4],
+            name: `User ${idx}`,
+          });
+        });
+        await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'test');
+      }
+
+      const insertDuration = performance.now() - insertStart;
+      console.log(`  Insert completed in ${(insertDuration / 1000).toFixed(2)}s`);
+
+      // Now query with complex filter
+      console.log('  Running complex queries...');
+      const queryStart = performance.now();
+
+      // Query 1: Range + equality
+      const result1 = await ctx.instance.query({
+        query: {
+          selector: {
+            age: { $gte: 25, $lte: 75 },
+            status: 'active',
+          },
+          sort: [{ age: 'asc' }],
+          limit: 1000,
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      // Query 2: Multiple conditions
+      const result2 = await ctx.instance.query({
+        query: {
+          selector: {
+            $and: [
+              { age: { $gte: 10 } },
+              { age: { $lte: 90 } },
+              { status: { $in: ['active', 'pending'] } },
+            ],
+          },
+          limit: 500,
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      // Query 3: Count with filter
+      const count = await ctx.instance.count({
+        query: {
+          selector: { status: 'active' },
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      const queryDuration = performance.now() - queryStart;
+
+      console.log(`  Queries completed in ${queryDuration.toFixed(0)}ms`);
+      console.log(`  Result1: ${result1.documents.length} docs`);
+      console.log(`  Result2: ${result2.documents.length} docs`);
+      console.log(`  Active count: ${count.count}`);
+
+      expect(result1.documents.length).toBeLessThanOrEqual(1000);
+      expect(result2.documents.length).toBeLessThanOrEqual(500);
+      expect(count.count).toBeGreaterThan(10000); // ~12.5k active docs expected
+
+      // Queries should complete in reasonable time even on 50k dataset
+      expect(queryDuration).toBeLessThan(10000);
+    }, 180_000); // 3 minute timeout
+
+    test('handles full table scan on 100k documents', async () => {
+      const totalDocs = 100_000;
+      const batchSize = 2000;
+
+      console.log('  Inserting 100k documents...');
+      const insertStart = performance.now();
+
+      for (let batch = 0; batch < totalDocs / batchSize; batch++) {
+        const docs = Array.from({ length: batchSize }, (_, i) => {
+          const idx = batch * batchSize + i;
+          return generateTestDoc({
+            id: `scan-100k-${idx}`,
+            age: idx % 100,
+          });
+        });
+        await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'test');
+      }
+
+      const insertDuration = performance.now() - insertStart;
+      console.log(`  Insert completed in ${(insertDuration / 1000).toFixed(2)}s`);
+
+      // Full count (table scan)
+      const countStart = performance.now();
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+      const countDuration = performance.now() - countStart;
+
+      console.log(`  Full count: ${count.count} in ${countDuration.toFixed(0)}ms`);
+
+      expect(count.count).toBe(100_000);
+      expect(countDuration).toBeLessThan(5000); // Count should be fast
+    }, 300_000);
+  });
+
+  // ============================================
+  // Complex Nested Query Tests
+  // ============================================
+
+  describe('Complex Nested Query Tests', () => {
+    beforeEach(async () => {
+      // Pre-populate with varied data for complex queries
+      const docs = Array.from({ length: 1000 }, (_, i) =>
+        generateTestDoc({
+          id: `complex-query-${i}`,
+          age: i % 100,
+          status: ['active', 'inactive', 'pending', 'archived'][i % 4],
+          name: `User-${i % 50}`,
+          tags: [`tag-${i % 10}`, `group-${i % 5}`, i % 3 === 0 ? 'special' : 'normal'],
+          metadata: {
+            createdBy: `admin-${i % 3}`,
+            version: i % 10,
+            nested: {
+              deep: `level-${i % 5}`,
+            },
+          },
+        })
+      );
+
+      for (let batch = 0; batch < 10; batch++) {
+        const batchDocs = docs.slice(batch * 100, (batch + 1) * 100);
+        await ctx.instance.bulkWrite(batchDocs.map(d => createInsertRow(d)), 'setup');
+      }
+    });
+
+    test('handles deeply nested $and conditions', async () => {
+      const result = await ctx.instance.query({
+        query: {
+          selector: {
+            $and: [
+              { age: { $gte: 20 } },
+              { age: { $lte: 80 } },
+              { status: { $ne: 'archived' } },
+              {
+                $or: [
+                  { name: { $regex: 'User-1' } },
+                  { name: { $regex: 'User-2' } },
+                ],
+              },
+            ],
+          },
+          limit: 100,
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(result.documents.length).toBeGreaterThan(0);
+      expect(result.documents.length).toBeLessThanOrEqual(100);
+    });
+
+    test('handles nested $or with $and combinations', async () => {
+      const result = await ctx.instance.query({
+        query: {
+          selector: {
+            $or: [
+              {
+                $and: [
+                  { age: { $lt: 30 } },
+                  { status: 'active' },
+                ],
+              },
+              {
+                $and: [
+                  { age: { $gte: 70 } },
+                  { status: 'pending' },
+                ],
+              },
+            ],
+          },
+          sort: [{ age: 'asc' }],
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      // Verify results match the criteria
+      for (const doc of result.documents) {
+        const matchesFirst = doc.age < 30 && doc.status === 'active';
+        const matchesSecond = doc.age >= 70 && doc.status === 'pending';
+        expect(matchesFirst || matchesSecond).toBe(true);
+      }
+    });
+
+    test('handles $in with many values', async () => {
+      const manyStatuses = ['active', 'inactive', 'pending'];
+      const manyAges = Array.from({ length: 50 }, (_, i) => i * 2); // Even ages 0-98
+
+      const result = await ctx.instance.query({
+        query: {
+          selector: {
+            status: { $in: manyStatuses },
+            age: { $in: manyAges },
+          },
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(result.documents.length).toBeGreaterThan(0);
+      for (const doc of result.documents) {
+        expect(manyStatuses).toContain(doc.status);
+        expect(manyAges).toContain(doc.age);
+      }
+    });
+
+    test('handles $nin (not in) queries', async () => {
+      const result = await ctx.instance.query({
+        query: {
+          selector: {
+            status: { $nin: ['archived', 'inactive'] },
+            age: { $gte: 50 },
+          },
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      for (const doc of result.documents) {
+        expect(['active', 'pending']).toContain(doc.status);
+        expect(doc.age).toBeGreaterThanOrEqual(50);
+      }
+    });
+
+    test('handles triple nested conditions', async () => {
+      const result = await ctx.instance.query({
+        query: {
+          selector: {
+            $and: [
+              {
+                $or: [
+                  { status: 'active' },
+                  {
+                    $and: [
+                      { status: 'pending' },
+                      { age: { $gte: 50 } },
+                    ],
+                  },
+                ],
+              },
+              { age: { $lte: 90 } },
+              { age: { $gte: 10 } },
+            ],
+          },
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(result.documents.length).toBeGreaterThan(0);
+    });
+
+    test('handles combined comparison operators', async () => {
+      const result = await ctx.instance.query({
+        query: {
+          selector: {
+            age: {
+              $gt: 20,
+              $lt: 80,
+              $ne: 50,
+            },
+            status: {
+              $ne: 'archived',
+              $in: ['active', 'pending', 'inactive'],
+            },
+          },
+          sort: [{ age: 'desc' }],
+          limit: 50,
+        },
+        queryPlan: { index: [] },
+      } as any);
+
+      for (const doc of result.documents) {
+        expect(doc.age).toBeGreaterThan(20);
+        expect(doc.age).toBeLessThan(80);
+        expect(doc.age).not.toBe(50);
+        expect(doc.status).not.toBe('archived');
+      }
+    });
+
+    test('stress tests with 100 complex queries', async () => {
+      const start = performance.now();
+      const errors: Error[] = [];
+
+      for (let i = 0; i < 100; i++) {
+        try {
+          await ctx.instance.query({
+            query: {
+              selector: {
+                $and: [
+                  { age: { $gte: i % 50, $lte: 50 + (i % 50) } },
+                  {
+                    $or: [
+                      { status: 'active' },
+                      { status: 'pending' },
+                    ],
+                  },
+                ],
+              },
+              sort: [{ age: i % 2 === 0 ? 'asc' : 'desc' }],
+              limit: 20,
+            },
+            queryPlan: { index: [] },
+          } as any);
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      }
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+      console.log(`  100 complex queries completed in ${duration.toFixed(0)}ms`);
+      expect(duration).toBeLessThan(10000); // 100 complex queries in < 10 seconds
+    });
+  });
+
+  // ============================================
+  // Concurrent Write Stress Tests
+  // ============================================
+
+  describe('Concurrent Write Stress Tests', () => {
+    test('handles 100 concurrent write operations', async () => {
+      const concurrency = 100;
+      const errors: Error[] = [];
+
+      const start = performance.now();
+
+      const operations = Array.from({ length: concurrency }, async (_, i) => {
+        try {
+          const docs = Array.from({ length: 10 }, (_, j) =>
+            generateTestDoc({ id: `concurrent-100-${i}-${j}` })
+          );
+          await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'test');
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      });
+
+      await Promise.all(operations);
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(count.count).toBe(concurrency * 10); // 1000 total docs
+      console.log(`  100 concurrent writes completed in ${duration.toFixed(0)}ms`);
+    });
+
+    test('handles 500 concurrent single-doc writes', async () => {
+      const concurrency = 500;
+      const errors: Error[] = [];
+
+      const start = performance.now();
+
+      const operations = Array.from({ length: concurrency }, async (_, i) => {
+        try {
+          await ctx.instance.bulkWrite(
+            [createInsertRow(generateTestDoc({ id: `single-500-${i}` }))],
+            'test'
+          );
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      });
+
+      await Promise.all(operations);
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(count.count).toBe(500);
+      console.log(`  500 concurrent single writes completed in ${duration.toFixed(0)}ms`);
+    });
+
+    test('handles mixed concurrent read/write operations', async () => {
+      // Pre-populate
+      const initialDocs = Array.from({ length: 500 }, (_, i) =>
+        generateTestDoc({ id: `mixed-concurrent-${i}`, age: i % 100 })
+      );
+      await ctx.instance.bulkWrite(initialDocs.map(d => createInsertRow(d)), 'setup');
+
+      const readCount = 200;
+      const writeCount = 100;
+      const errors: Error[] = [];
+
+      const start = performance.now();
+
+      const readOps = Array.from({ length: readCount }, async (_, i) => {
+        try {
+          await ctx.instance.query({
+            query: {
+              selector: { age: { $gte: i % 50 } },
+              limit: 20,
+            },
+            queryPlan: { index: [] },
+          } as any);
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      });
+
+      const writeOps = Array.from({ length: writeCount }, async (_, i) => {
+        try {
+          await ctx.instance.bulkWrite(
+            [createInsertRow(generateTestDoc({ id: `mixed-new-concurrent-${i}` }))],
+            'test'
+          );
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      });
+
+      await Promise.all([...readOps, ...writeOps]);
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(count.count).toBe(500 + writeCount);
+      console.log(`  300 mixed concurrent ops completed in ${duration.toFixed(0)}ms`);
+    });
+
+    test('handles rapid-fire sequential writes', async () => {
+      const totalOps = 1000;
+      const errors: Error[] = [];
+
+      const start = performance.now();
+
+      // Fire writes as fast as possible without awaiting
+      const promises: Promise<void>[] = [];
+      for (let i = 0; i < totalOps; i++) {
+        promises.push(
+          ctx.instance.bulkWrite(
+            [createInsertRow(generateTestDoc({ id: `rapid-fire-${i}` }))],
+            'test'
+          ).catch(err => { errors.push(err); })
+        );
+      }
+
+      await Promise.all(promises);
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(count.count).toBe(1000);
+      console.log(`  1000 rapid-fire writes completed in ${duration.toFixed(0)}ms`);
+      console.log(`  Throughput: ${((1000 / duration) * 1000).toFixed(0)} writes/sec`);
+    });
+
+    test('handles concurrent updates to different documents', async () => {
+      // Pre-populate
+      const docs = Array.from({ length: 100 }, (_, i) =>
+        generateTestDoc({ id: `concurrent-update-${i}`, age: i })
+      );
+      await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'setup');
+
+      const errors: Error[] = [];
+
+      // Fetch all docs first
+      const allDocs = await ctx.instance.findDocumentsById(
+        docs.map(d => d.id),
+        false
+      );
+
+      const start = performance.now();
+
+      // Update all docs concurrently
+      const updateOps = allDocs.map(async (doc, i) => {
+        try {
+          const updated = { ...doc, age: doc.age + 1000 };
+          delete (updated as any)._rev;
+          delete (updated as any)._meta;
+          await ctx.instance.bulkWrite(
+            [createUpdateRow(updated as any, doc)],
+            'test'
+          );
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      });
+
+      await Promise.all(updateOps);
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      // Verify all updated
+      const afterUpdate = await ctx.instance.findDocumentsById(
+        docs.map(d => d.id),
+        false
+      );
+
+      const allUpdated = afterUpdate.every(d => d.age >= 1000);
+      expect(allUpdated).toBe(true);
+      console.log(`  100 concurrent updates completed in ${duration.toFixed(0)}ms`);
+    });
+  });
+
+  // ============================================
+  // Extreme Memory Pressure Tests
+  // ============================================
+
+  describe('Extreme Memory Pressure Tests', () => {
+    test('handles 5MB document', async () => {
+      const largeContent = 'Z'.repeat(5 * 1024 * 1024); // 5MB
+      const doc = generateTestDoc({
+        id: 'extreme-5mb',
+        name: largeContent,
+      });
+
+      const start = performance.now();
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+      const writeDuration = performance.now() - start;
+
+      const readStart = performance.now();
+      const retrieved = (await ctx.instance.findDocumentsById(['extreme-5mb'], false))[0]!;
+      const readDuration = performance.now() - readStart;
+
+      expect(retrieved.name.length).toBe(5 * 1024 * 1024);
+      console.log(`  5MB write: ${writeDuration.toFixed(0)}ms, read: ${readDuration.toFixed(0)}ms`);
+    });
+
+    test('handles 100 concurrent 100KB document writes', async () => {
+      const docSize = 100 * 1024; // 100KB each
+      const concurrency = 100;
+      const errors: Error[] = [];
+
+      const start = performance.now();
+
+      const operations = Array.from({ length: concurrency }, async (_, i) => {
+        try {
+          const content = `Doc-${i}-`.padEnd(docSize, 'X');
+          const doc = generateTestDoc({
+            id: `large-concurrent-${i}`,
+            name: content,
+          });
+          await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+        } catch (err) {
+          errors.push(err as Error);
+        }
+      });
+
+      await Promise.all(operations);
+
+      const duration = performance.now() - start;
+
+      expect(errors).toHaveLength(0);
+
+      const count = await ctx.instance.count({
+        query: { selector: {} },
+        queryPlan: { index: [] },
+      } as any);
+
+      expect(count.count).toBe(100);
+      console.log(`  100 concurrent 100KB writes completed in ${duration.toFixed(0)}ms`);
+      console.log(`  Total data written: ~10MB`);
+    });
+
+    test('handles document with 100,000 element array', async () => {
+      const hugeArray = Array.from({ length: 100_000 }, (_, i) => `item-${i}`);
+      const doc = generateTestDoc({
+        id: 'huge-array-100k',
+        tags: hugeArray,
+      });
+
+      const start = performance.now();
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+      const writeDuration = performance.now() - start;
+
+      const readStart = performance.now();
+      const retrieved = (await ctx.instance.findDocumentsById(['huge-array-100k'], false))[0]!;
+      const readDuration = performance.now() - readStart;
+
+      expect(retrieved.tags).toHaveLength(100_000);
+      console.log(`  100k array write: ${writeDuration.toFixed(0)}ms, read: ${readDuration.toFixed(0)}ms`);
+    });
+
+    test('handles 100-level deep nested object', async () => {
+      // Build 100-level deep object
+      let nested: any = { value: 'deepest-100' };
+      for (let i = 0; i < 100; i++) {
+        nested = { level: i, data: `level-${i}-data`, child: nested };
+      }
+
+      const doc = generateTestDoc({
+        id: 'deep-nested-100',
+        metadata: {
+          createdBy: 'test',
+          version: 1,
+          nested: nested as any,
+        },
+      });
+
+      await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
+
+      const retrieved = (await ctx.instance.findDocumentsById(['deep-nested-100'], false))[0]!;
+
+      // Traverse to verify
+      let current: any = retrieved.metadata?.nested;
+      for (let i = 99; i >= 0; i--) {
+        expect(current.level).toBe(i);
+        current = current.child;
+      }
+      expect(current.value).toBe('deepest-100');
+    });
+  });
+
+  // ============================================
   // Throughput Benchmarks
   // ============================================
 
