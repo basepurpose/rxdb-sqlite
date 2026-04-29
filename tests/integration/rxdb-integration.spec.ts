@@ -16,7 +16,7 @@ import {
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 
-import { getRxStorageSQLiteCommunity } from '../../src/index.js';
+import { getRxStorageSQLite } from '../../src/index.js';
 import { getNodeAdapter } from '../../src/adapters/node/index.js';
 
 // Add RxDB plugins
@@ -64,7 +64,7 @@ describe('RxDB Integration Tests', () => {
     // Create a new database for each test
     db = await createRxDatabase({
       name: `test-db-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      storage: getRxStorageSQLiteCommunity({
+      storage: getRxStorageSQLite({
         adapter: getNodeAdapter,
         node: { inMemory: true },
       }),
@@ -484,7 +484,7 @@ describe('RxDB Integration Tests', () => {
       // Create new database with same name
       const newDb = await createRxDatabase({
         name: dbName,
-        storage: getRxStorageSQLiteCommunity({
+        storage: getRxStorageSQLite({
           adapter: getNodeAdapter,
           node: { inMemory: true },
         }),

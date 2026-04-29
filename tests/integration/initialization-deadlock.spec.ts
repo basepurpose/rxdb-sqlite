@@ -22,11 +22,11 @@ import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
 // Use dev mode for better error messages
 addRxPlugin(RxDBDevModePlugin);
 
-import { getRxStorageSQLiteCommunity } from '../../src/index.js';
+import { getRxStorageSQLite } from '../../src/index.js';
 import { getNodeAdapter } from '../../src/adapters/node/index.js';
 
 // Helper to create storage - uses .test-dbs folder for persistent test databases
-const getStorage = () => getRxStorageSQLiteCommunity({
+const getStorage = () => getRxStorageSQLite({
   adapter: getNodeAdapter,
   node: { path: '.test-dbs' },
 });

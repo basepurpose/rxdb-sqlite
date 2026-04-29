@@ -18,7 +18,7 @@
  * import { getElectronAdapter } from '@basepurpose/rxdb-sqlite/adapters/electron';
  *
  * const adapter = getElectronAdapter();
- * const storage = getRxStorageSQLiteCommunity({ adapter });
+ * const storage = getRxStorageSQLite({ adapter });
  * ```
  *
  * Note: This adapter is designed for use in Electron's main process.

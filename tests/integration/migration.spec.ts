@@ -31,7 +31,7 @@ import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
 import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 
-import { getRxStorageSQLiteCommunity } from '../../src/index.js';
+import { getRxStorageSQLite } from '../../src/index.js';
 import { getNodeAdapter } from '../../src/adapters/node/index.js';
 
 // Add RxDB plugins
@@ -187,7 +187,7 @@ const migrationsV0toV3: MigrationStrategies = {
 // ============================================
 
 function createStorage() {
-  return getRxStorageSQLiteCommunity({
+  return getRxStorageSQLite({
     adapter: getNodeAdapter,
     // Use persistent storage for migration tests
     // In-memory databases don't persist across connection cycles

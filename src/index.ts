@@ -11,7 +11,7 @@
 // ============================================
 
 export {
-  getRxStorageSQLiteCommunity,
+  getRxStorageSQLite,
   RxStorageSQLite,
   closeAllSQLiteConnections,
   isDatabaseOpen,
@@ -160,4 +160,4 @@ export {
 // Default Export
 // ============================================
 
-export { getRxStorageSQLiteCommunity as default } from './rx-storage-sqlite.js';
+export { getRxStorageSQLite as default } from './rx-storage-sqlite.js';

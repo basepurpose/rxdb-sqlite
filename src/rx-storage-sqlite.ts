@@ -179,15 +179,15 @@ export class RxStorageSQLite
  *
  * @example With explicit adapter
  * ```typescript
- * import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite';
  * import { getReactNativeAdapter } from '@basepurpose/rxdb-sqlite/react-native';
  *
- * const storage = getRxStorageSQLiteCommunity({
+ * const storage = getRxStorageSQLite({
  *   adapter: getReactNativeAdapter,
  * });
  * ```
  */
-export function getRxStorageSQLiteCommunity(
+export function getRxStorageSQLite(
   options: SQLiteStorageOptions & {
     /**
      * Adapter factory function. REQUIRED.
@@ -238,4 +238,4 @@ export function isDatabaseOpen(databaseName: string): boolean {
   return DATABASE_CONNECTIONS.has(databaseName);
 }
 
-export default getRxStorageSQLiteCommunity;
+export default getRxStorageSQLite;

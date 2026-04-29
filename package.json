@@ -1,6 +1,6 @@
 {
   "name": "@basepurpose/rxdb-sqlite",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "A free, open-source, cross-platform SQLite storage adapter for RxDB",
   "author": "basepurpose",
   "license": "MIT",
@@ -18,12 +18,20 @@
     "database",
     "local-first",
     "offline-first",
-    "indexeddb",
+    "community",
     "capacitor",
     "tauri",
     "wasm",
-    "webassembly"
+    "webassembly",
+    "react-native",
+    "electron",
+    "bun",
+    "node",
+    "expo-sqlite",
+    "better-sqlite3",
+    "storage-adapter"
   ],
+  "sideEffects": false,
   "type": "module",
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -125,6 +133,9 @@
     },
     "better-sqlite3": {
       "optional": true
+    },
+    "expo-sqlite": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -147,8 +158,7 @@
     "vitest": "^1.0.0"
   },
   "engines": {
-    "node": ">=18.0.0",
-    "bun": ">=1.0.0"
+    "node": ">=18.0.0"
   },
   "packageManager": "bun@1.1.0"
 }

@@ -19,8 +19,8 @@
  *
  * // Or with explicit adapter
  * import { getReactNativeAdapter } from '@basepurpose/rxdb-sqlite/react-native';
- * import { getRxStorageSQLiteCommunity } from '@basepurpose/rxdb-sqlite';
- * const storage = getRxStorageSQLiteCommunity({ adapter: getReactNativeAdapter });
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite';
+ * const storage = getRxStorageSQLite({ adapter: getReactNativeAdapter });
  * ```
  */
 
