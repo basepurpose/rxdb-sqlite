@@ -243,7 +243,11 @@ export class RxStorageInstanceSQLite<RxDocType>
     options: SQLiteInstanceCreationOptions,
     public readonly devMode: boolean
   ) {
-    this.primaryPath = (schema.primaryKey as any) as StringKeys<RxDocumentData<RxDocType>>;
+    // A composite key (RxDB's replication-meta collections use one) is an
+    // object; the stored field's name is its `key`.
+    this.primaryPath = (
+      typeof schema.primaryKey === 'string' ? schema.primaryKey : (schema.primaryKey as any).key
+    ) as StringKeys<RxDocumentData<RxDocType>>;
     this.options = options;
     this.internals = {
       adapter,
@@ -871,6 +875,12 @@ export class RxStorageInstanceSQLite<RxDocType>
           operation: 'getChangedDocumentsSince',
         }
       );
+    }
+
+    // Checkpoints saved before the composite-key fix have no id: resume
+    // from the start of their write time instead of failing every call.
+    if (checkpoint && typeof checkpoint === 'object' && typeof (checkpoint as any).id !== 'string') {
+      checkpoint = { ...checkpoint, id: '' };
     }
 
     // Validate inputs
