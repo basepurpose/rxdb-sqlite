@@ -22,8 +22,6 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import {
   createRxDatabase,
   addRxPlugin,
-  type RxDatabase,
-  type RxCollection,
   type RxJsonSchema,
   type MigrationStrategies,
 } from 'rxdb';
@@ -806,7 +804,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         storage: createStorage(),
       });
 
-      const collectionsV0 = await dbV0.addCollections({
+      await dbV0.addCollections({
         heroes: { schema: heroSchemaV0 },
       });
 

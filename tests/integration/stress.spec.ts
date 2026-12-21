@@ -1223,7 +1223,7 @@ describe('Stress and Load Tests', () => {
       const start = performance.now();
 
       // Update all docs concurrently
-      const updateOps = allDocs.map(async (doc, i) => {
+      const updateOps = allDocs.map(async (doc) => {
         try {
           const updated = { ...doc, age: doc.age + 1000 };
           delete (updated as any)._rev;

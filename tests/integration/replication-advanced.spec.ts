@@ -474,7 +474,7 @@ describe('Advanced Replication Tests', () => {
       }
 
       // Start pagination, then "lose" the checkpoint
-      const page1 = await ctx.instance.getChangedDocumentsSince(20);
+      await ctx.instance.getChangedDocumentsSince(20);
 
       // Simulate losing checkpoint - restart from beginning
       const restart = await ctx.instance.getChangedDocumentsSince(100);
@@ -556,9 +556,6 @@ describe('Advanced Replication Tests', () => {
       // Delete doc1
       const current1 = (await ctx.instance.findDocumentsById(['cleanup-1'], false))[0]!;
       await ctx.instance.bulkWrite([createDeleteRow(current1)], 'test');
-
-      // Get changes before cleanup
-      const changesBefore = await ctx.instance.getChangedDocumentsSince(100);
 
       // Run cleanup (with 0 time to clean immediately)
       await ctx.instance.cleanup(0);

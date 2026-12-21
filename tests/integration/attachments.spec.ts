@@ -280,7 +280,7 @@ describe('Attachment Tests', () => {
       );
 
       // Verify exists
-      let rows = await ctx.adapter.query(
+      const rows = await ctx.adapter.query(
         `SELECT * FROM "test-collection-0_attachments"`,
         []
       );

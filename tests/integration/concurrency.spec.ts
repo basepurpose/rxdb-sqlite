@@ -101,7 +101,7 @@ describe('Concurrency Tests', () => {
       ctx = await createTestInstance();
 
       // Insert initial document
-      let doc = generateTestDoc({ id: 'rapid-writes', age: 0 });
+      const doc = generateTestDoc({ id: 'rapid-writes', age: 0 });
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       // Perform 20 rapid sequential updates

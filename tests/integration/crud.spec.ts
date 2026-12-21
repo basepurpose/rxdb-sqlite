@@ -508,7 +508,7 @@ describe('CRUD Integration Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc2)], 'insert2');
 
       // Update doc1
-      let retrieved1 = await ctx.instance.findDocumentsById(['interleave-1'], false);
+      const retrieved1 = await ctx.instance.findDocumentsById(['interleave-1'], false);
       const updated1 = { ...retrieved1[0]!, status: 'inactive' as const };
       delete (updated1 as any)._rev;
       delete (updated1 as any)._meta;

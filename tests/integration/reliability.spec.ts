@@ -21,10 +21,7 @@ import {
   type TestContext,
 } from '../helpers/index.js';
 import { createRealSQLiteAdapter } from '../helpers/real-sqlite-adapter.js';
-import {
-  createSQLiteStorageInstance,
-  RxStorageInstanceSQLite,
-} from '../../src/rx-storage-instance-sqlite.js';
+import { createSQLiteStorageInstance } from '../../src/rx-storage-instance-sqlite.js';
 import { simpleSchema, type TestDoc } from '../helpers/test-utils.js';
 import { randomCouchString } from 'rxdb/plugins/core';
 

@@ -516,7 +516,7 @@ describe('Data Integrity Tests', () => {
       await ctx.instance.bulkWrite(initial.map(d => createInsertRow(d)), 'test');
 
       // Get current states
-      const [doc1, doc2, doc3] = await ctx.instance.findDocumentsById(
+      const [, doc2, doc3] = await ctx.instance.findDocumentsById(
         ['mixed-1', 'mixed-2', 'mixed-3'],
         false
       );

@@ -58,7 +58,7 @@ export function validateDatabaseName(name: unknown): asserts name is string {
   validateNonEmptyString(name, 'databaseName');
 
   // Check for invalid characters that could cause issues
-  if (/[\x00]/.test(name as string)) {
+  if ((name as string).includes('\0')) {
     throw new ValidationError(
       'INVALID_DATABASE_NAME',
       `Database name contains invalid characters (null byte)`,
@@ -74,7 +74,7 @@ export function validateCollectionName(name: unknown): asserts name is string {
   validateNonEmptyString(name, 'collectionName');
 
   // Check for invalid characters
-  if (/[\x00]/.test(name as string)) {
+  if ((name as string).includes('\0')) {
     throw new ValidationError(
       'INVALID_COLLECTION_NAME',
       `Collection name contains invalid characters (null byte)`,
