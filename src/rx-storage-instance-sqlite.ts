@@ -573,19 +573,33 @@ export class RxStorageInstanceSQLite<RxDocType>
       );
     }
 
-    // Build change event
+    // Build change event, as RxDB's own storages do (categorizeBulkWriteRows
+    // in rxdb/rx-storage-helper): an event says what changed for a query
+    // over the non-deleted documents. Writing a document that is already
+    // deleted and wasn't there before (a pull of deletions, e.g. a fresh
+    // sign-in) is no event; a deleted document written live again is an
+    // INSERT; any write of a deleted document over an existing one is a
+    // DELETE. The conflict checks above make previousDoc present exactly
+    // when the row exists.
     let event: RxStorageChangeEvent<RxDocumentData<RxDocType>> | null = null;
 
-    if (previousDoc && isDeleted) {
-      // Delete
+    if (!previousDoc) {
+      if (!isDeleted) {
+        event = {
+          operation: 'INSERT',
+          documentId: docId,
+          documentData: docToWrite,
+          previousDocumentData: undefined as any,
+        };
+      }
+    } else if (previousDoc._deleted && !isDeleted) {
       event = {
-        operation: 'DELETE',
+        operation: 'INSERT',
         documentId: docId,
         documentData: docToWrite,
-        previousDocumentData: previousDoc as RxDocumentData<RxDocType>,
+        previousDocumentData: undefined as any,
       };
-    } else if (previousDoc) {
-      // Update
+    } else if (!isDeleted) {
       event = {
         operation: 'UPDATE',
         documentId: docId,
@@ -593,12 +607,11 @@ export class RxStorageInstanceSQLite<RxDocType>
         previousDocumentData: previousDoc as RxDocumentData<RxDocType>,
       };
     } else {
-      // Insert
       event = {
-        operation: 'INSERT',
+        operation: 'DELETE',
         documentId: docId,
         documentData: docToWrite,
-        previousDocumentData: undefined as any,
+        previousDocumentData: previousDoc as RxDocumentData<RxDocType>,
       };
     }
 
