@@ -84,6 +84,28 @@ const SQLiteErrorCodes = {
 } as const;
 
 /**
+ * Writes on one connection, one at a time.
+ *
+ * The storage instances of a database share one adapter, so one SQLite
+ * connection, and a transaction on it is the connection's. A bulkWrite that
+ * began while another collection's was open used to join that open
+ * transaction (the adapters run a transaction "inside" another one inline),
+ * so a rollback of either undid the other's rows after they were reported
+ * written. Queued per adapter, each bulkWrite has the transaction to itself.
+ */
+const WRITE_QUEUES = new WeakMap<object, Promise<unknown>>();
+
+function serializeWrites<T>(adapter: object, write: () => Promise<T>): Promise<T> {
+  const previous = WRITE_QUEUES.get(adapter) ?? Promise.resolve();
+  const run = previous.then(write, write);
+  WRITE_QUEUES.set(
+    adapter,
+    run.catch(() => undefined)
+  );
+  return run;
+}
+
+/**
  * Create a detailed error with context information
  */
 function createStorageError(
@@ -377,42 +399,49 @@ export class RxStorageInstanceSQLite<RxDocType>
     const events: RxStorageChangeEvent<RxDocumentData<RxDocType>>[] = [];
     const currentTime = now();
 
-    await this.adapter.transaction(async () => {
-      for (const writeRow of documentWrites) {
-        try {
-          const result = await this._writeSingleDocument(writeRow, currentTime);
+    // All or nothing: a row that fails (an SQL error, not a conflict) fails
+    // the whole write and rolls it back, as RxDB's own storages do. Its
+    // callers can then retry it as a whole; a half-written batch, reported
+    // as a per-row error, left the rest written without its bookkeeping
+    // (a schema migration then never finished).
+    let failedId = 'unknown';
+    try {
+      await serializeWrites(this.adapter, () =>
+        this.adapter.transaction(async () => {
+          for (const writeRow of documentWrites) {
+            failedId = (writeRow.document[this.primaryPath] as string) ?? 'unknown';
+            const result = await this._writeSingleDocument(writeRow, currentTime);
 
-          if ('error' in result) {
-            errors.push(result.error);
-          } else {
-            successDocs.push(result.document);
-            if (result.event) {
-              events.push(result.event);
+            if ('error' in result) {
+              errors.push(result.error);
+            } else {
+              successDocs.push(result.document);
+              if (result.event) {
+                events.push(result.event);
+              }
             }
           }
-        } catch (err: any) {
-          const docId = writeRow.document[this.primaryPath] as string ||
-            (writeRow.document as any).id as string ||
-            'unknown';
-
-          // Log detailed error in dev mode
-          if (this.devMode) {
-            console.error(
-              `[SQLite] Write failed for document "${docId}" in "${this.collectionName}":`,
-              err
-            );
-          }
-
-          errors.push({
-            status: 500,
-            isError: true,
-            documentId: docId,
-            writeRow,
-            validationErrors: [],
-          } as any);
-        }
+        })
+      );
+    } catch (err: any) {
+      if (this.devMode) {
+        console.error(
+          `[SQLite] Write failed for document "${failedId}" in "${this.collectionName}":`,
+          err
+        );
       }
-    });
+      throw createStorageError(
+        SQLiteErrorCodes.WRITE_FAILED,
+        `bulkWrite failed and was rolled back: ${err?.message ?? err}`,
+        {
+          database: this.databaseName,
+          collection: this.collectionName,
+          documentId: failedId,
+          operation: 'bulkWrite',
+          cause: err,
+        }
+      );
+    }
 
     // Emit change events
     if (events.length > 0) {
