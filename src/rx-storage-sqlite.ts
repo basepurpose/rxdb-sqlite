@@ -33,14 +33,21 @@ import {
 import { logger } from './logger.js';
 
 /**
- * Shared database connections per database name
+ * One connection per database name, shared by its storage instances, and
+ * closed when the last of them is closed or removed.
+ *
+ * The entry is made before the connection opens, holding the opening, so
+ * instances created at the same time share one connection rather than each
+ * opening its own. Each instance releases its share once: by close() or by
+ * remove(). Before, remove() never released it (a schema migration removes
+ * the old collection's instance, so the connection stayed open after the
+ * database was closed), and closing an instance twice released it twice.
  */
-const DATABASE_CONNECTIONS = new Map<string, SQLiteAdapter>();
-
-/**
- * Instance count per database (for cleanup tracking)
- */
-const DATABASE_INSTANCE_COUNT = new Map<string, number>();
+interface SharedConnection {
+  adapter: Promise<SQLiteAdapter>;
+  instances: number;
+}
+const DATABASE_CONNECTIONS = new Map<string, SharedConnection>();
 
 /**
  * RxStorage implementation for SQLite
@@ -56,6 +63,38 @@ export class RxStorageSQLite
     private readonly options: SQLiteStorageOptions = {}
   ) {}
 
+  /** Open a connection to a database, with the storage's options. */
+  private async _open(databaseName: string): Promise<SQLiteAdapter> {
+    const adapter = this.adapterFactory(this.options);
+    await adapter.open(databaseName, this.options);
+    logger.debug(`Database opened successfully`);
+
+    // List all tables for debugging
+    try {
+      const tables = await adapter.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
+        []
+      );
+      logger.debug(`Existing tables:`, tables.map(t => t.name));
+
+      // Dump _rxdb_internal-0 contents for debugging migration issues
+      if (tables.some(t => t.name === '_rxdb_internal-0')) {
+        const internalDocs = await adapter.query<{ id: string; data: string }>(
+          'SELECT id, data FROM "_rxdb_internal-0"',
+          []
+        );
+        logger.debug(`_rxdb_internal-0 contents (${internalDocs.length} docs):`);
+        for (const doc of internalDocs) {
+          logger.debug(`  - ${doc.id}`);
+        }
+      }
+    } catch (e) {
+      logger.debug(`Could not list tables:`, e);
+    }
+
+    return adapter;
+  }
+
   /**
    * Create a new storage instance for a collection
    */
@@ -66,93 +105,71 @@ export class RxStorageSQLite
 
     logger.debug(`createStorageInstance START: ${collectionName} v${schema.version} in ${databaseName}`);
 
-    // Get or create database connection
-    let adapter = DATABASE_CONNECTIONS.get(databaseName);
-
-    if (!adapter) {
-      logger.debug(`Creating new adapter for ${databaseName}`);
-      adapter = this.adapterFactory(this.options);
+    // Get or create the database connection
+    let connection = DATABASE_CONNECTIONS.get(databaseName);
+    if (!connection) {
       logger.debug(`Opening database ${databaseName}...`);
-      await adapter.open(databaseName, this.options);
-      logger.debug(`Database opened successfully`);
-
-      // List all tables for debugging
-      try {
-        const tables = await adapter.query<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
-          []
-        );
-        logger.debug(`Existing tables:`, tables.map(t => t.name));
-
-        // Dump _rxdb_internal-0 contents for debugging migration issues
-        if (tables.some(t => t.name === '_rxdb_internal-0')) {
-          const internalDocs = await adapter.query<{ id: string; data: string }>(
-            'SELECT id, data FROM "_rxdb_internal-0"',
-            []
-          );
-          logger.debug(`_rxdb_internal-0 contents (${internalDocs.length} docs):`);
-          for (const doc of internalDocs) {
-            logger.debug(`  - ${doc.id}`);
-          }
+      const opening = this._open(databaseName);
+      connection = { adapter: opening, instances: 0 };
+      DATABASE_CONNECTIONS.set(databaseName, connection);
+      const entry = connection;
+      // A failed open is forgotten, so the next instance tries again.
+      opening.catch(() => {
+        if (DATABASE_CONNECTIONS.get(databaseName) === entry) {
+          DATABASE_CONNECTIONS.delete(databaseName);
         }
-      } catch (e) {
-        logger.debug(`Could not list tables:`, e);
-      }
-
-      DATABASE_CONNECTIONS.set(databaseName, adapter);
-      DATABASE_INSTANCE_COUNT.set(databaseName, 0);
+      });
     } else {
       logger.debug(`Reusing existing adapter for ${databaseName}`);
     }
+    connection.instances++;
 
-    // Increment instance count
-    const currentCount = DATABASE_INSTANCE_COUNT.get(databaseName) ?? 0;
-    DATABASE_INSTANCE_COUNT.set(databaseName, currentCount + 1);
+    let released = false;
+    const release = async () => {
+      if (released) return;
+      released = true;
+      connection!.instances--;
+      if (connection!.instances > 0) return;
+      // The last instance: close the connection.
+      if (DATABASE_CONNECTIONS.get(databaseName) === connection) {
+        DATABASE_CONNECTIONS.delete(databaseName);
+      }
+      try {
+        await (await connection!.adapter).close();
+      } catch (adapterErr) {
+        // Best effort
+        logger.error('Error closing adapter:', adapterErr);
+      }
+    };
 
-    // Create the storage instance
-    logger.debug(`Creating storage instance for ${collectionName}...`);
-    const instance = await createSQLiteStorageInstance<RxDocType>(
-      this,
-      params,
-      adapter
-    );
+    let adapter: SQLiteAdapter;
+    let instance: RxStorageInstanceSQLite<RxDocType>;
+    try {
+      adapter = await connection.adapter;
+      logger.debug(`Creating storage instance for ${collectionName}...`);
+      instance = await createSQLiteStorageInstance<RxDocType>(this, params, adapter);
+    } catch (err) {
+      await release();
+      throw err;
+    }
     logger.debug(`Storage instance created for ${collectionName}`);
 
-    // Set up cleanup on close with proper error handling
+    // Closing or removing the instance releases its share of the connection,
+    // once, also when it fails.
     const originalClose = instance.close.bind(instance);
     instance.close = async () => {
-      let closeError: Error | undefined;
-
-      // Try to close the instance first
       try {
         await originalClose();
-      } catch (err) {
-        closeError = err as Error;
+      } finally {
+        await release();
       }
-
-      // Always perform cleanup, even if close() failed
-      const count = DATABASE_INSTANCE_COUNT.get(databaseName) ?? 1;
-      const newCount = count - 1;
-
-      if (newCount <= 0) {
-        // Last instance closed - close the database connection
-        DATABASE_INSTANCE_COUNT.delete(databaseName);
-        DATABASE_CONNECTIONS.delete(databaseName);
-
-        // Try to close the adapter, but don't throw if it fails
-        try {
-          await adapter!.close();
-        } catch (adapterErr) {
-          // Log but don't throw - cleanup is best effort
-          logger.error('Error closing adapter:', adapterErr);
-        }
-      } else {
-        DATABASE_INSTANCE_COUNT.set(databaseName, newCount);
-      }
-
-      // Re-throw the original error if close() failed
-      if (closeError) {
-        throw closeError;
+    };
+    const originalRemove = instance.remove.bind(instance);
+    instance.remove = async () => {
+      try {
+        await originalRemove();
+      } finally {
+        await release();
       }
     };
 
@@ -221,14 +238,15 @@ export function getRxStorageSQLite(
 export async function closeAllSQLiteConnections(): Promise<void> {
   const closePromises: Promise<void>[] = [];
 
-  for (const [, adapter] of DATABASE_CONNECTIONS) {
+  for (const [, connection] of DATABASE_CONNECTIONS) {
+    const adapter = await connection.adapter.catch(() => null);
+    if (!adapter) continue;
     closePromises.push(adapter.close());
   }
 
   await Promise.all(closePromises);
 
   DATABASE_CONNECTIONS.clear();
-  DATABASE_INSTANCE_COUNT.clear();
 }
 
 /**
