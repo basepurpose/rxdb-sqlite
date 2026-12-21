@@ -11,8 +11,11 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      # Report every Node version's result instead of cancelling the rest on the first failure.
+      fail-fast: false
       matrix:
-        node-version: [18, 20, 22]
+        # better-sqlite3 12 (the Node adapter's driver) supports Node 20+; Node 18 is end-of-life.
+        node-version: [20, 22, 24]
 
     steps:
       - uses: actions/checkout@v4
