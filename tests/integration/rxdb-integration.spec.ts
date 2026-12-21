@@ -14,6 +14,7 @@ import {
   type RxJsonSchema,
 } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
+import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 
 import { getRxStorageSQLite } from '../../src/index.js';
@@ -64,9 +65,11 @@ describe('RxDB Integration Tests', () => {
     // Create a new database for each test
     db = await createRxDatabase({
       name: `test-db-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      storage: getRxStorageSQLite({
-        adapter: getNodeAdapter,
-        node: { inMemory: true },
+      storage: wrappedValidateAjvStorage({
+        storage: getRxStorageSQLite({
+          adapter: getNodeAdapter,
+          node: { inMemory: true },
+        }),
       }),
     });
 
@@ -79,7 +82,7 @@ describe('RxDB Integration Tests', () => {
 
   afterEach(async () => {
     if (db) {
-      await db.destroy();
+      await db.close();
     }
   });
 
@@ -479,14 +482,16 @@ describe('RxDB Integration Tests', () => {
       });
 
       const dbName = db.name;
-      await db.destroy();
+      await db.close();
 
       // Create new database with same name
       const newDb = await createRxDatabase({
         name: dbName,
-        storage: getRxStorageSQLite({
-          adapter: getNodeAdapter,
-          node: { inMemory: true },
+        storage: wrappedValidateAjvStorage({
+          storage: getRxStorageSQLite({
+            adapter: getNodeAdapter,
+            node: { inMemory: true },
+          }),
         }),
       });
 
@@ -498,7 +503,7 @@ describe('RxDB Integration Tests', () => {
       const docs = await newCollections.heroes.find().exec();
       expect(docs.length).toBe(0);
 
-      await newDb.destroy();
+      await newDb.close();
     });
 
     test('collection can be removed', async () => {

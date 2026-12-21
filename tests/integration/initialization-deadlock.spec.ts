@@ -12,12 +12,15 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdirSync } from 'node:fs';
 import {
   createRxDatabase,
   RxDatabase,
   addRxPlugin,
+  type RxCollectionCreator,
 } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
+import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 
 // Use dev mode for better error messages
 addRxPlugin(RxDBDevModePlugin);
@@ -26,10 +29,16 @@ import { getRxStorageSQLite } from '../../src/index.js';
 import { getNodeAdapter } from '../../src/adapters/node/index.js';
 
 // Helper to create storage - uses .test-dbs folder for persistent test databases
-const getStorage = () => getRxStorageSQLite({
-  adapter: getNodeAdapter,
-  node: { path: '.test-dbs' },
-});
+// (better-sqlite3 does not create parent directories, so make sure it exists).
+mkdirSync('.test-dbs', { recursive: true });
+// RxDB 16 dev-mode requires a schema validator around the storage (DVM1).
+const getStorage = () =>
+  wrappedValidateAjvStorage({
+    storage: getRxStorageSQLite({
+      adapter: getNodeAdapter,
+      node: { path: '.test-dbs' },
+    }),
+  });
 
 // Test schemas with proper RxDB field definitions
 const userSchema = {
@@ -113,7 +122,7 @@ describe('Initialization Deadlock Tests', () => {
   afterEach(async () => {
     if (db && typeof db.close === 'function') {
       try {
-        await db.destroy();
+        await db.close();
       } catch (e) {
         // Ignore cleanup errors
       }
@@ -165,7 +174,7 @@ describe('Initialization Deadlock Tests', () => {
 
         const times: number[] = [];
 
-        const collections = [
+        const collections: Record<string, RxCollectionCreator>[] = [
           { users: { schema: userSchema } },
           { posts: { schema: postSchema } },
           { comments: { schema: commentSchema } },
@@ -242,7 +251,7 @@ describe('Initialization Deadlock Tests', () => {
           storage: getStorage(),
         });
 
-        const schemas: Record<string, { schema: typeof tagSchema }> = {};
+        const schemas: Record<string, RxCollectionCreator> = {};
         for (let i = 0; i < 10; i++) {
           schemas[`collection_${i}`] = {
             schema: {
@@ -285,7 +294,7 @@ describe('Initialization Deadlock Tests', () => {
       const operations: Promise<unknown>[] = [];
       for (let i = 0; i < 100; i++) {
         operations.push(
-          db.collections.users.insert({
+          db.collections.users!.insert({
             id: `user_${i}`,
             name: `User ${i}`,
             email: `user${i}@test.com`,
@@ -303,7 +312,7 @@ describe('Initialization Deadlock Tests', () => {
       await Promise.race([Promise.all(operations), timeoutPromise]);
 
       // Verify data
-      const count = await db.collections.users.count().exec();
+      const count = await db.collections.users!.count().exec();
       expect(count).toBe(100);
     });
 
@@ -322,7 +331,7 @@ describe('Initialization Deadlock Tests', () => {
       let insertCount = 0;
       for (let i = 0; i < 20; i++) {
         // Insert
-        await db.collections.users.insert({
+        await db.collections.users!.insert({
           id: `user_${i}`,
           name: `User ${i}`,
           email: `user${i}@test.com`,
@@ -331,15 +340,15 @@ describe('Initialization Deadlock Tests', () => {
         insertCount++;
 
         // Query (non-blocking check)
-        const docs = await db.collections.users.find().exec();
+        const docs = await db.collections.users!.find().exec();
         expect(docs.length).toBeGreaterThanOrEqual(1);
 
         // Count
-        const count = await db.collections.users.count().exec();
+        const count = await db.collections.users!.count().exec();
         expect(count).toBe(insertCount);
       }
 
-      const finalCount = await db.collections.users.count().exec();
+      const finalCount = await db.collections.users!.count().exec();
       expect(finalCount).toBe(20);
     });
 
@@ -379,7 +388,7 @@ describe('Initialization Deadlock Tests', () => {
 
         // Each database should work independently
         for (let i = 0; i < dbs.length; i++) {
-          await dbs[i].collections.users.insert({
+          await dbs[i]!.collections.users!.insert({
             id: `user_${i}`,
             name: `User from DB ${i}`,
           });
@@ -387,13 +396,13 @@ describe('Initialization Deadlock Tests', () => {
 
         // Verify
         for (let i = 0; i < dbs.length; i++) {
-          const count = await dbs[i].collections.users.count().exec();
+          const count = await dbs[i]!.collections.users!.count().exec();
           expect(count).toBe(1);
         }
       } finally {
         for (const database of dbs) {
           try {
-            await database.destroy();
+            await database.close();
           } catch (e) {
             // Ignore cleanup errors
           }
@@ -452,7 +461,7 @@ describe('Initialization Deadlock Tests', () => {
       expect(elapsed).toBeLessThan(TIMEOUT);
 
       // Verify the collection works
-      await db!.collections.items.insert({
+      await db!.collections.items!.insert({
         id: 'test1',
         field1: 'a',
         field2: 'b',
@@ -464,7 +473,7 @@ describe('Initialization Deadlock Tests', () => {
         field8: 3,
       });
 
-      const result = await db!.collections.items.findOne().exec();
+      const result = await db!.collections.items!.findOne().exec();
       expect(result).not.toBeNull();
     });
 
@@ -521,13 +530,13 @@ describe('Initialization Deadlock Tests', () => {
       });
 
       // Insert some data
-      await db.collections.users.insert({
+      await db.collections.users!.insert({
         id: 'user1',
         name: 'Test User',
       });
 
       // Close
-      await db.destroy();
+      await db.close();
       db = null;
 
       // Reopen - this simulates app restart
@@ -573,12 +582,12 @@ describe('Initialization Deadlock Tests', () => {
             users: { schema: userSchema },
           });
 
-          await tempDb.collections.users.insert({
+          await tempDb.collections.users!.insert({
             id: `user_${i}`,
             name: `User ${i}`,
           });
 
-          await tempDb.destroy();
+          await tempDb.close();
         }
         return cycles;
       })();
@@ -659,7 +668,7 @@ describe('Initialization Deadlock Tests', () => {
 
       for (let i = 0; i < 10; i++) {
         trackOperation();
-        await db.collections.users.insert({
+        await db.collections.users!.insert({
           id: `user_${i}`,
           name: `User ${i}`,
         });
@@ -691,14 +700,14 @@ describe('Persistent Storage Initialization', () => {
         users: { schema: userSchema },
       });
 
-      await db.collections.users.insert({
+      await db.collections.users!.insert({
         id: 'user1',
         name: 'Persistent User',
         email: 'persist@test.com',
         createdAt: Date.now(),
       });
 
-      await db.destroy();
+      await db.close();
 
       // Reopen
       db = await createRxDatabase({
@@ -711,11 +720,11 @@ describe('Persistent Storage Initialization', () => {
       });
 
       // Data should persist
-      const user = await db.collections.users.findOne('user1').exec();
+      const user = await db.collections.users!.findOne('user1').exec();
       expect(user).not.toBeNull();
       expect(user!.name).toBe('Persistent User');
 
-      await db.destroy();
+      await db.close();
     });
   });
 });
@@ -732,7 +741,8 @@ describe('React Native Simulation', () => {
     });
 
     const progressLog: string[] = [];
-    let testDb: RxDatabase | null = null;
+    // Assigned inside the async closure below; the cast stops TS narrowing it to null.
+    let testDb = null as RxDatabase | null;
 
     const createPromise = (async () => {
       progressLog.push('[Database] Creating database...');
@@ -783,10 +793,10 @@ describe('React Native Simulation', () => {
       const timeoutLogs = progressLog.filter(log => log.includes('still running'));
       expect(timeoutLogs.length).toBe(0); // Should complete in < 5 seconds
 
-      await db.destroy();
+      await db.close();
     } catch (e) {
       if (testDb) {
-        await testDb.destroy();
+        await testDb.close();
       }
       throw e;
     }
@@ -860,7 +870,7 @@ describe('React Native Simulation', () => {
       expect(elapsed).toBeLessThan(TIMEOUT);
 
       // Verify we can use the collections
-      await db.collections.user_profiles.insert({
+      await db.collections.user_profiles!.insert({
         id: 'user1',
         email: 'test@example.com',
         displayName: 'Test User',
@@ -874,7 +884,7 @@ describe('React Native Simulation', () => {
         updatedAt: Date.now(),
       });
 
-      await db.collections.chat_messages.insert({
+      await db.collections.chat_messages!.insert({
         id: 'msg1',
         conversationId: 'conv1',
         senderId: 'user1',
@@ -884,14 +894,14 @@ describe('React Native Simulation', () => {
         metadata: { encrypted: false },
       });
 
-      const userCount = await db.collections.user_profiles.count().exec();
-      const msgCount = await db.collections.chat_messages.count().exec();
+      const userCount = await db.collections.user_profiles!.count().exec();
+      const msgCount = await db.collections.chat_messages!.count().exec();
 
       expect(userCount).toBe(1);
       expect(msgCount).toBe(1);
     } finally {
       if (db) {
-        await db.destroy();
+        await db.close();
       }
     }
   });

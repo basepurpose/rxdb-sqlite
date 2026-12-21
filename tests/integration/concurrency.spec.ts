@@ -5,7 +5,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { randomCouchString } from 'rxdb/plugins/core';
+import { randomToken } from 'rxdb/plugins/core';
 import {
   createTestInstance,
   generateTestDoc,
@@ -214,7 +214,7 @@ describe('Concurrency Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
-            databaseInstanceToken: randomCouchString(10),
+            databaseInstanceToken: randomToken(10),
           },
           adapter
         );
@@ -344,7 +344,7 @@ describe('Concurrency Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
-            databaseInstanceToken: randomCouchString(10),
+            databaseInstanceToken: randomToken(10),
           },
           adapter
         )

@@ -6,7 +6,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { randomCouchString } from 'rxdb/plugins/core';
+import { randomToken } from 'rxdb/plugins/core';
 import { closeAllSQLiteConnections } from '../../src/rx-storage-sqlite.js';
 import { createSQLiteStorageInstance } from '../../src/rx-storage-instance-sqlite.js';
 import { createRealSQLiteAdapter } from '../helpers/real-sqlite-adapter.js';
@@ -50,7 +50,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -65,7 +65,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -115,7 +115,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -129,7 +129,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -176,7 +176,7 @@ describe('Multi-Instance Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
-            databaseInstanceToken: randomCouchString(10),
+            databaseInstanceToken: randomToken(10),
           },
           adapter
         );
@@ -223,7 +223,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -280,7 +280,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -294,7 +294,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -335,7 +335,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -349,7 +349,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -392,7 +392,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -406,7 +406,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -455,7 +455,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -469,7 +469,7 @@ describe('Multi-Instance Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );

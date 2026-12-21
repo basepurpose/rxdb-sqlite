@@ -25,7 +25,7 @@ import {
   createSQLiteStorageInstance,
 } from '../../src/rx-storage-instance-sqlite.js';
 import { simpleSchema, type TestDoc } from '../helpers/test-utils.js';
-import { randomCouchString } from 'rxdb/plugins/core';
+import { randomToken } from 'rxdb/plugins/core';
 
 describe('Connection and Lifecycle Tests', () => {
   let ctx: TestContext;
@@ -231,7 +231,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -245,7 +245,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -283,7 +283,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -297,7 +297,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -330,7 +330,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -344,7 +344,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -454,7 +454,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -486,7 +486,7 @@ describe('Connection and Lifecycle Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter
       );
@@ -677,7 +677,7 @@ describe('Connection and Lifecycle Tests', () => {
             options: {} as any,
             devMode: true,
             multiInstance: false,
-            databaseInstanceToken: randomCouchString(10),
+            databaseInstanceToken: randomToken(10),
           },
           adapter
         );

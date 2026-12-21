@@ -23,7 +23,7 @@ import {
 import { createRealSQLiteAdapter } from '../helpers/real-sqlite-adapter.js';
 import { createSQLiteStorageInstance } from '../../src/rx-storage-instance-sqlite.js';
 import { simpleSchema, type TestDoc } from '../helpers/test-utils.js';
-import { randomCouchString } from 'rxdb/plugins/core';
+import { randomToken } from 'rxdb/plugins/core';
 
 describe('Reliability and Recovery Tests', () => {
   let ctx: TestContext;
@@ -119,7 +119,7 @@ describe('Reliability and Recovery Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter1
       );
@@ -150,7 +150,7 @@ describe('Reliability and Recovery Tests', () => {
           options: {} as any,
           devMode: true,
           multiInstance: false,
-          databaseInstanceToken: randomCouchString(10),
+          databaseInstanceToken: randomToken(10),
         },
         adapter2
       );

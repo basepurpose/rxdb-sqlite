@@ -11,7 +11,7 @@ import {
   RxStorageInstanceSQLite,
   createSQLiteStorageInstance,
 } from '../../src/rx-storage-instance-sqlite.js';
-import { randomCouchString } from 'rxdb/plugins/core';
+import { randomToken } from 'rxdb/plugins/core';
 
 // ============================================
 // Test Schema Definitions
@@ -134,7 +134,7 @@ export async function createTestInstance(
       options: {} as any,
       devMode: true,
       multiInstance: false,
-      databaseInstanceToken: randomCouchString(10),
+      databaseInstanceToken: randomToken(10),
     },
     adapter
   );

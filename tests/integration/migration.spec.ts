@@ -19,6 +19,9 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   createRxDatabase,
   addRxPlugin,
@@ -26,6 +29,7 @@ import {
   type MigrationStrategies,
 } from 'rxdb';
 import { RxDBDevModePlugin } from 'rxdb/plugins/dev-mode';
+import { wrappedValidateAjvStorage } from 'rxdb/plugins/validate-ajv';
 import { RxDBMigrationSchemaPlugin } from 'rxdb/plugins/migration-schema';
 import { RxDBQueryBuilderPlugin } from 'rxdb/plugins/query-builder';
 
@@ -150,11 +154,11 @@ const migrationsV0toV2: MigrationStrategies = {
     ...oldDoc,
     level: 1,
   }),
-  2: (oldDoc: HeroDocV1): HeroDocV2 => ({
-    id: oldDoc.id,
-    fullName: oldDoc.name, // Renamed field
-    power: oldDoc.power,
-    level: oldDoc.level,
+  // Keep the rest of the document: RxDB restores only _meta after a strategy,
+  // so _deleted and _attachments must be carried over by the strategy itself.
+  2: ({ name, ...rest }: HeroDocV1): HeroDocV2 => ({
+    ...rest,
+    fullName: name, // Renamed field
     skills: [], // New empty array
   }),
 };
@@ -164,11 +168,9 @@ const migrationsV0toV3: MigrationStrategies = {
     ...oldDoc,
     level: 1,
   }),
-  2: (oldDoc: HeroDocV1): HeroDocV2 => ({
-    id: oldDoc.id,
-    fullName: oldDoc.name,
-    power: oldDoc.power,
-    level: oldDoc.level,
+  2: ({ name, ...rest }: HeroDocV1): HeroDocV2 => ({
+    ...rest,
+    fullName: name,
     skills: [],
   }),
   3: (oldDoc: HeroDocV2): HeroDocV3 => ({
@@ -184,12 +186,18 @@ const migrationsV0toV3: MigrationStrategies = {
 // Helper Functions
 // ============================================
 
+// File-backed databases go in a fresh temp directory; better-sqlite3 does not create parent directories.
+const DB_DIR = mkdtempSync(join(tmpdir(), 'rxdb-sqlite-migration-'));
+
 function createStorage() {
-  return getRxStorageSQLite({
-    adapter: getNodeAdapter,
-    // Use persistent storage for migration tests
-    // In-memory databases don't persist across connection cycles
-    node: { inMemory: false, path: '/tmp' },
+  // RxDB 16 dev-mode requires a schema validator around the storage (DVM1).
+  return wrappedValidateAjvStorage({
+    storage: getRxStorageSQLite({
+      adapter: getNodeAdapter,
+      // Use persistent storage for migration tests
+      // In-memory databases don't persist across connection cycles
+      node: { inMemory: false, path: DB_DIR },
+    }),
   });
 }
 
@@ -200,8 +208,8 @@ function generateUniqueDbName() {
 // Helper to clean up database files after test
 async function cleanupDb(dbName: string) {
   const fs = await import('fs/promises');
-  const path = await import('path');
-  const dbPath = path.join('/tmp', dbName);
+  // Same file name the node adapter opens: <path>/<name>.db
+  const dbPath = join(DB_DIR, `${dbName}.db`);
   try {
     await fs.unlink(dbPath);
   } catch {
@@ -261,7 +269,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         { id: 'hero-3', name: 'Wonder Woman', power: 95 },
       ]);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       // Reopen with V1 schema and migration
       const dbV1 = await createRxDatabase({
@@ -290,7 +298,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         expect(doc.power).toBeGreaterThan(0);
       });
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('preserves existing field values during migration', async () => {
@@ -309,7 +317,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 99,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -333,7 +341,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc!.power).toBe(99);
       expect(doc!.level).toBe(1);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 
@@ -358,7 +366,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 50,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV2 = await createRxDatabase({
         name: dbName,
@@ -381,7 +389,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect((doc as any).name).toBeUndefined(); // Old field gone
       expect(doc!.skills).toEqual([]); // New array field
 
-      await dbV2.destroy();
+      await dbV2.close();
     });
   });
 
@@ -405,7 +413,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         { id: 'multi-2', name: 'Hero Two', power: 20 },
       ]);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       // Jump directly to V3
       const dbV3 = await createRxDatabase({
@@ -434,7 +442,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         expect(doc.metadata!.createdAt).toBeGreaterThan(0);
       });
 
-      await dbV3.destroy();
+      await dbV3.close();
     });
 
     test('tracks migration progress', async () => {
@@ -455,7 +463,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       }));
       await collectionsV0.heroes.bulkInsert(docs);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV3 = await createRxDatabase({
         name: dbName,
@@ -475,18 +483,25 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       const migrationState = collectionsV3.heroes.getMigrationState();
 
       migrationState.$.subscribe((state) => {
-        if (state.status === 'RUNNING' && typeof state.percent === 'number') {
-          progressValues.push(state.percent);
+        if (state.status === 'RUNNING') {
+          progressValues.push(state.count.percent);
         }
       });
 
       await collectionsV3.heroes.migratePromise();
 
+      // Any progress reported is a percentage that only moves forward.
+      for (const [i, percent] of progressValues.entries()) {
+        expect(percent).toBeGreaterThanOrEqual(0);
+        expect(percent).toBeLessThanOrEqual(100);
+        if (i > 0) expect(percent).toBeGreaterThanOrEqual(progressValues[i - 1]!);
+      }
+
       // Verify all documents migrated
       const migratedDocs = await collectionsV3.heroes.find().exec();
       expect(migratedDocs).toHaveLength(50);
 
-      await dbV3.destroy();
+      await dbV3.close();
     });
   });
 
@@ -516,7 +531,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         await collectionsV0.heroes.bulkInsert(docs);
       }
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const startTime = Date.now();
 
@@ -544,7 +559,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       // Migration should complete in reasonable time (< 10 seconds for in-memory)
       expect(migrationTime).toBeLessThan(10000);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('preserves document IDs during large migration', async () => {
@@ -565,7 +580,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       }));
       await collectionsV0.heroes.bulkInsert(docs);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -589,7 +604,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         expect(doc!.id).toBe(id);
       }
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 
@@ -614,7 +629,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 50,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       // Custom migration that transforms data
       const transformMigration: MigrationStrategies = {
@@ -647,7 +662,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc!.power).toBe(100); // Doubled
       expect(doc!.level).toBe(5); // Calculated
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('handles async migration strategies', async () => {
@@ -666,7 +681,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 75,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       // Async migration strategy
       const asyncMigration: MigrationStrategies = {
@@ -699,7 +714,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc).not.toBeNull();
       expect(doc!.level).toBe(2); // Conditional level assignment
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 
@@ -725,7 +740,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         { id: 'unicode-4', name: '🦸‍♂️ Emoji Hero 🦸‍♀️', power: 70 },
       ]);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -749,7 +764,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(docs[2]!.name).toBe('Héros français');
       expect(docs[3]!.name).toBe('🦸‍♂️ Emoji Hero 🦸‍♀️');
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('preserves special characters during migration', async () => {
@@ -768,7 +783,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 50,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -789,7 +804,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc).not.toBeNull();
       expect(doc!.name).toBe("Hero's \"Special\" Name\nWith\tTabs & Newlines");
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 
@@ -810,7 +825,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
 
       // Don't insert any documents
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -831,7 +846,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       const count = await collectionsV1.heroes.count().exec();
       expect(count).toBe(0);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('handles single document migration', async () => {
@@ -850,7 +865,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 1,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -871,7 +886,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc).not.toBeNull();
       expect(doc!.level).toBe(1);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('handles documents with null/undefined optional fields', async () => {
@@ -890,7 +905,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 0, // Edge case: zero power
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -912,7 +927,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc!.power).toBe(0);
       expect(doc!.level).toBe(1);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('migration with same schema version is no-op', async () => {
@@ -931,7 +946,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 50,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       // Reopen with same schema version
       const dbAgain = await createRxDatabase({
@@ -948,7 +963,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(doc).not.toBeNull();
       expect(doc!.name).toBe('No Change Hero');
 
-      await dbAgain.destroy();
+      await dbAgain.close();
     });
   });
 
@@ -975,7 +990,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       }));
       await collectionsV0.heroes.bulkInsert(docs);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -1011,7 +1026,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       const count = await collectionsV1.heroes.count().exec();
       expect(count).toBe(100);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 
@@ -1079,7 +1094,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         { id: 'v2', name: 'Villain 2', evilLevel: 70 },
       ]);
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -1120,7 +1135,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(villains).toHaveLength(2);
       villains.forEach((v) => expect(v.weakness).toBe('unknown'));
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 
@@ -1149,7 +1164,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       // Update
       await doc.patch({ name: 'Updated', power: 20 });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -1171,7 +1186,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(migratedDoc!.name).toBe('Updated'); // Should have latest value
       expect(migratedDoc!.power).toBe(20);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
 
     test('does not migrate deleted documents', async () => {
@@ -1199,7 +1214,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
         power: 99,
       });
 
-      await dbV0.destroy();
+      await dbV0.close();
 
       const dbV1 = await createRxDatabase({
         name: dbName,
@@ -1225,7 +1240,7 @@ describe.skipIf(SKIP_MIGRATION_TESTS)('Migration Tests', () => {
       expect(keptDoc).not.toBeNull();
       expect(keptDoc!.level).toBe(1);
 
-      await dbV1.destroy();
+      await dbV1.close();
     });
   });
 });

@@ -19,8 +19,6 @@ import type {
   RxStorageQueryResult,
   RxStorageCountResult,
   StringKeys,
-  RxConflictResultionTask,
-  RxConflictResultionTaskSolution,
   RxJsonSchema,
   RxStorageWriteErrorConflict,
   RxStorageWriteError,
@@ -420,14 +418,19 @@ export class RxStorageInstanceSQLite<RxDocType>
         lwt: lastEvent.documentData._meta.lwt,
       };
 
-      this._changeEventSubject.next({
+      // RxDB 15 reads startTime/endTime from the bulk; RxDB 16 dropped them from EventBulk.
+      const eventBulk: EventBulk<
+        RxStorageChangeEvent<RxDocumentData<RxDocType>>,
+        RxStorageDefaultCheckpoint
+      > & { startTime: number; endTime: number } = {
         id: eventBulkId,
         events,
         checkpoint: this._lastCheckpoint,
         context,
         startTime: currentTime,
         endTime: now(),
-      });
+      };
+      this._changeEventSubject.next(eventBulk);
     }
 
     if (errors.length > 0) {
@@ -1019,21 +1022,21 @@ export class RxStorageInstanceSQLite<RxDocType>
   }
 
   /**
-   * Conflict resolution tasks (for replication)
+   * Conflict resolution tasks (for replication).
+   * Part of the RxStorageInstance interface in RxDB 15; RxDB 16 removed it (and its
+   * task types). Kept, typed without those types, so the adapter still works on 15.
    */
-  conflictResultionTasks(): Observable<RxConflictResultionTask<RxDocType>> {
+  conflictResultionTasks(): Observable<never> {
     logger.debug(`conflictResultionTasks() called for ${this.tableName}`);
     // SQLite storage doesn't emit conflict resolution tasks
     // Conflicts are handled during write
-    return new Subject<RxConflictResultionTask<RxDocType>>().asObservable();
+    return new Subject<never>().asObservable();
   }
 
   /**
-   * Resolve a conflict (for replication)
+   * Resolve a conflict (for replication). RxDB 15 only; see conflictResultionTasks().
    */
-  async resolveConflictResultionTask(
-    _taskSolution: RxConflictResultionTaskSolution<RxDocType>
-  ): Promise<void> {
+  async resolveConflictResultionTask(_taskSolution: unknown): Promise<void> {
     // No-op for SQLite - conflicts are handled during write
   }
 

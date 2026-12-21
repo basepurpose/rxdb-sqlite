@@ -21,6 +21,14 @@ import {
   measureTime,
   type TestContext,
 } from '../helpers/index.js';
+import type { TestDoc } from '../helpers/test-utils.js';
+
+/**
+ * Cycles through four statuses. 'archived' is outside the schema's enum on purpose:
+ * these tests drive the storage instance directly (no schema validation) and query on it.
+ */
+const STATUSES = ['active', 'inactive', 'pending', 'archived'] as const;
+const statusAt = (i: number) => STATUSES[i % STATUSES.length] as TestDoc['status'];
 
 describe('Stress and Load Tests', () => {
   let ctx: TestContext;
@@ -98,11 +106,13 @@ describe('Stress and Load Tests', () => {
             id: `varied-10k-${idx}`,
             age: idx % 100,
             tags,
-            metadata: idx % 3 === 0 ? {
-              createdBy: `user-${idx}`,
-              version: idx,
-              nested: { deep: `value-${idx}` },
-            } : undefined,
+            ...(idx % 3 === 0 && {
+              metadata: {
+                createdBy: `user-${idx}`,
+                version: idx,
+                nested: { deep: `value-${idx}` },
+              },
+            }),
           });
         });
         await ctx.instance.bulkWrite(docs.map(d => createInsertRow(d)), 'test');
@@ -685,7 +695,7 @@ describe('Stress and Load Tests', () => {
             return generateTestDoc({
               id: `brutal-100k-${idx}`,
               age: idx % 100,
-              status: ['active', 'inactive', 'pending', 'archived'][idx % 4],
+              status: statusAt(idx),
               tags: [`tag-${idx % 10}`, `category-${idx % 5}`],
             });
           });
@@ -732,7 +742,7 @@ describe('Stress and Load Tests', () => {
           return generateTestDoc({
             id: `query-50k-${idx}`,
             age: idx % 100,
-            status: ['active', 'inactive', 'pending', 'archived'][idx % 4],
+            status: statusAt(idx),
             name: `User ${idx}`,
           });
         });
@@ -844,7 +854,7 @@ describe('Stress and Load Tests', () => {
         generateTestDoc({
           id: `complex-query-${i}`,
           age: i % 100,
-          status: ['active', 'inactive', 'pending', 'archived'][i % 4],
+          status: statusAt(i),
           name: `User-${i % 50}`,
           tags: [`tag-${i % 10}`, `group-${i % 5}`, i % 3 === 0 ? 'special' : 'normal'],
           metadata: {
@@ -1179,7 +1189,7 @@ describe('Stress and Load Tests', () => {
       const start = performance.now();
 
       // Fire writes as fast as possible without awaiting
-      const promises: Promise<void>[] = [];
+      const promises: Promise<unknown>[] = [];
       for (let i = 0; i < totalOps; i++) {
         promises.push(
           ctx.instance.bulkWrite(

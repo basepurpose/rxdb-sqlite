@@ -571,7 +571,8 @@ describe('Security Tests', () => {
       await ctx.instance.bulkWrite([createInsertRow(doc)], 'test');
 
       const [retrieved] = await ctx.instance.findDocumentsById(['deep-nested'], false);
-      expect(retrieved!.metadata?.nested?.level).toBe(99);
+      // The whole 100-level structure round-trips, outermost level first.
+      expect(retrieved!.metadata?.nested).toEqual(nested);
     });
   });
 

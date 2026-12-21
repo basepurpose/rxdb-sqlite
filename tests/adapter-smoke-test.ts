@@ -20,7 +20,8 @@
  *   await runAdapterSmokeTest(myAdapter);
  */
 
-import type { SQLiteAdapter } from '../src/types/index.js';
+import { pathToFileURL } from 'node:url';
+import type { BaseSQLiteAdapter } from '../src/adapters/interface.js';
 
 interface SmokeTestResult {
   passed: boolean;
@@ -37,7 +38,7 @@ interface SmokeTestResult {
  * Run smoke tests against any SQLite adapter
  */
 export async function runAdapterSmokeTest(
-  adapter: SQLiteAdapter,
+  adapter: BaseSQLiteAdapter,
   options: { verbose?: boolean } = {}
 ): Promise<SmokeTestResult> {
   const { verbose = true } = options;
@@ -58,7 +59,7 @@ export async function runAdapterSmokeTest(
     }
   };
 
-  const assert = (condition: boolean, message: string) => {
+  const assert: (condition: unknown, message: string) => asserts condition = (condition, message) => {
     if (!condition) throw new Error(message);
   };
 
@@ -129,8 +130,10 @@ export async function runAdapterSmokeTest(
     );
     assert(Array.isArray(rows), 'Expected array result');
     assert(rows.length === 1, `Expected 1 row, got ${rows.length}`);
-    assert(rows[0].id === 'item-1', `Expected id 'item-1', got '${rows[0].id}'`);
-    assert(rows[0].name === 'Test Item', `Expected name 'Test Item', got '${rows[0].name}'`);
+    const [first] = rows;
+    assert(first !== undefined, 'Expected a row');
+    assert(first.id === 'item-1', `Expected id 'item-1', got '${first.id}'`);
+    assert(first.name === 'Test Item', `Expected name 'Test Item', got '${first.name}'`);
   });
 
   await runTest('query: SELECT returns empty array for no results', async () => {
@@ -161,12 +164,14 @@ export async function runAdapterSmokeTest(
   await runTest('handles NULL values', async () => {
     await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['null-test', 'Null', null]);
     const [row] = await adapter.query<{ data: string | null }>('SELECT data FROM test_items WHERE id = ?', ['null-test']);
+    assert(row !== undefined, 'Expected a row');
     assert(row.data === null, `Expected null, got ${row.data}`);
   });
 
   await runTest('handles integer values', async () => {
     await adapter.exec('INSERT INTO test_items (id, name, value) VALUES (?, ?, ?)', ['int-test', 'Int', 12345]);
     const [row] = await adapter.query<{ value: number }>('SELECT value FROM test_items WHERE id = ?', ['int-test']);
+    assert(row !== undefined, 'Expected a row');
     assert(row.value === 12345, `Expected 12345, got ${row.value}`);
   });
 
@@ -174,6 +179,7 @@ export async function runAdapterSmokeTest(
     await adapter.exec('CREATE TABLE IF NOT EXISTS float_test (id TEXT, val REAL)');
     await adapter.exec('INSERT INTO float_test VALUES (?, ?)', ['f1', 3.14159]);
     const [row] = await adapter.query<{ val: number }>('SELECT val FROM float_test WHERE id = ?', ['f1']);
+    assert(row !== undefined, 'Expected a row');
     assert(Math.abs(row.val - 3.14159) < 0.0001, `Expected ~3.14159, got ${row.val}`);
   });
 
@@ -181,6 +187,7 @@ export async function runAdapterSmokeTest(
     const special = "Test's \"quoted\" value\nwith\tnewlines & symbols: < > © ™";
     await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['special', 'Special', special]);
     const [row] = await adapter.query<{ data: string }>('SELECT data FROM test_items WHERE id = ?', ['special']);
+    assert(row !== undefined, 'Expected a row');
     assert(row.data === special, `Special characters not preserved`);
   });
 
@@ -188,6 +195,7 @@ export async function runAdapterSmokeTest(
     const json = JSON.stringify({ foo: 'bar', nested: { arr: [1, 2, 3] } });
     await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['json-test', 'JSON', json]);
     const [row] = await adapter.query<{ data: string }>('SELECT data FROM test_items WHERE id = ?', ['json-test']);
+    assert(row !== undefined, 'Expected a row');
     const parsed = JSON.parse(row.data);
     assert(parsed.foo === 'bar', 'JSON not preserved correctly');
     assert(parsed.nested.arr.length === 3, 'Nested JSON not preserved');
@@ -197,6 +205,7 @@ export async function runAdapterSmokeTest(
     const largeText = 'X'.repeat(100000);
     await adapter.exec('INSERT INTO test_items (id, name, data) VALUES (?, ?, ?)', ['large', 'Large', largeText]);
     const [row] = await adapter.query<{ data: string }>('SELECT data FROM test_items WHERE id = ?', ['large']);
+    assert(row !== undefined, 'Expected a row');
     assert(row.data.length === 100000, `Expected 100000 chars, got ${row.data.length}`);
   });
 
@@ -230,6 +239,7 @@ export async function runAdapterSmokeTest(
     const result = await adapter.transaction(async () => {
       await adapter.exec('INSERT INTO test_items (id, name, value) VALUES (?, ?, ?)', ['tx-return', 'TX', 999]);
       const [row] = await adapter.query<{ value: number }>('SELECT value FROM test_items WHERE id = ?', ['tx-return']);
+      assert(row !== undefined, 'Expected a row');
       return row.value;
     });
     assert(result === 999, `Expected 999, got ${result}`);
@@ -335,20 +345,20 @@ export async function runAdapterSmokeTest(
  */
 async function main() {
   // Detect platform and import appropriate adapter
-  let adapter: SQLiteAdapter;
+  let adapter: BaseSQLiteAdapter;
   let platform: string;
 
   // Check for Bun
   if (typeof (globalThis as any).Bun !== 'undefined') {
     platform = 'Bun';
-    const { getBunAdapter } = await import('../src/adapters/bun/index.js');
-    adapter = getBunAdapter();
+    const { BunSQLiteAdapter } = await import('../src/adapters/bun/index.js');
+    adapter = new BunSQLiteAdapter();
   }
   // Check for Node.js
   else if (typeof process !== 'undefined' && process.versions?.node) {
     platform = 'Node.js';
-    const { getNodeAdapter } = await import('../src/adapters/node/index.js');
-    adapter = getNodeAdapter();
+    const { NodeSQLiteAdapter } = await import('../src/adapters/node/index.js');
+    adapter = new NodeSQLiteAdapter();
   }
   else {
     console.error('Unknown platform. Run in Node.js or Bun, or import and call runAdapterSmokeTest directly.');
@@ -365,7 +375,7 @@ async function main() {
 // Run if executed directly
 const isMainModule = typeof require !== 'undefined'
   ? require.main === module
-  : import.meta.url === `file://${process.argv[1]}`;
+  : process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMainModule) {
   main().catch(err => {
