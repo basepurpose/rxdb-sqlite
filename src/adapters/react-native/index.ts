@@ -82,6 +82,35 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
    * Track if a transaction is currently executing
    */
   private _transactionInProgress = false;
+  /**
+   * One call at a time on the connection.
+   *
+   * expo-sqlite runs each native call on a thread pool, and one read is
+   * several calls (prepare, execute, fetch, finalize). Without this, a DROP
+   * TABLE from one collection could land while another collection's read
+   * still had its statement open, and SQLite refuses that with "database
+   * table is locked" (SQLITE_LOCKED). It happened when an app update
+   * migrated several collections at once: RxDB drops the old tables while
+   * the other migrations read theirs.
+   *
+   * Every exec, query, BEGIN, COMMIT, ROLLBACK and close goes through this
+   * queue. A transaction holds the transaction queue, not this one, so the
+   * statements inside it still run; as before, calls from outside a
+   * transaction can run between its statements.
+   */
+  private _callQueue: Promise<unknown> = Promise.resolve();
+
+  private _serial<T>(fn: (db: ExpoSQLiteDatabase) => Promise<T>): Promise<T> {
+    const run = this._callQueue.then(() => {
+      // Taken when the call runs: a call queued behind close() fails here.
+      if (!this._db) {
+        throw new Error(`SQLite database is not open. Call open() first. Adapter: ${this.name}`);
+      }
+      return fn(this._db);
+    });
+    this._callQueue = run.catch(() => undefined);
+    return run;
+  }
 
   async open(databaseName: string, options?: SQLiteStorageOptions): Promise<void> {
     logger.debug(`[RN] open() START: ${databaseName}`);
@@ -135,7 +164,7 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
 
     for (const [key, value] of Object.entries(settings)) {
       const pragmaValue = typeof value === 'boolean' ? (value ? 'ON' : 'OFF') : value;
-      await this._db.execAsync(`PRAGMA ${key} = ${pragmaValue}`);
+      await this._serial((db) => db.execAsync(`PRAGMA ${key} = ${pragmaValue}`));
     }
 
     this.debug('PRAGMA settings applied:', settings);
@@ -149,14 +178,14 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
 
     try {
       if (params && params.length > 0) {
-        const result = await this._db!.runAsync(sql, ...params);
+        const result = await this._serial((db) => db.runAsync(sql, ...params));
         logger.debug(`[RN] exec() DONE: ${result.changes} rows affected`);
         return {
           rowsAffected: result.changes,
           lastInsertId: result.lastInsertRowId,
         };
       } else {
-        await this._db!.execAsync(sql);
+        await this._serial((db) => db.execAsync(sql));
         logger.debug(`[RN] exec() DONE`);
         return {
           rowsAffected: 0,
@@ -174,7 +203,7 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     try {
       this.debug('Querying SQL:', sql, params);
 
-      const rows = await this._db!.getAllAsync<T>(sql, ...(params ?? []));
+      const rows = await this._serial((db) => db.getAllAsync<T>(sql, ...(params ?? [])));
 
       this.debug('Query returned', rows.length, 'rows');
       return rows;
@@ -210,7 +239,7 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
       // Double-check: if expo-sqlite is already in a transaction (shouldn't happen
       // with proper queue serialization, but check to be safe)
       try {
-        const alreadyInTransaction = await this._db!.isInTransactionAsync();
+        const alreadyInTransaction = await this._serial((db) => db.isInTransactionAsync());
         if (alreadyInTransaction) {
           this.debug('expo-sqlite already in transaction, executing inline');
           this._transactionInProgress = false;
@@ -225,10 +254,21 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
       this.debug('Starting transaction, depth:', this._transactionDepth);
 
       try {
-        // Use expo-sqlite's withTransactionAsync for proper transaction handling
-        const result = await this._db!.withTransactionAsync(async () => {
-          return fn();
-        });
+        // BEGIN / COMMIT / ROLLBACK as expo-sqlite's withTransactionAsync
+        // does, each through the call queue.
+        await this._serial((db) => db.execAsync('BEGIN'));
+        let result: T;
+        try {
+          result = await fn();
+        } catch (err) {
+          try {
+            await this._serial((db) => db.execAsync('ROLLBACK'));
+          } catch {
+            // The error that caused the rollback is the one to report
+          }
+          throw err;
+        }
+        await this._serial((db) => db.execAsync('COMMIT'));
         return result;
       } finally {
         this._transactionDepth--;
@@ -317,7 +357,12 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     }
 
     try {
-      await this._db.closeAsync();
+      // After the calls already queued; calls queued after this find no
+      // connection and fail as "not open".
+      await this._serial(async (db) => {
+        this._db = null;
+        await db.closeAsync();
+      });
     } catch (err) {
       this.logError('Error closing database:', err);
     }
