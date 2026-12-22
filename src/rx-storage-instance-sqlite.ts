@@ -32,6 +32,7 @@ import {
 
 import type {
   SQLiteAdapter,
+  SQLiteStatement,
   SQLiteInternals,
   SQLiteInstanceCreationOptions,
 } from './types/index.js';
@@ -404,29 +405,49 @@ export class RxStorageInstanceSQLite<RxDocType>
     // callers can then retry it as a whole; a half-written batch, reported
     // as a per-row error, left the rest written without its bookkeeping
     // (a schema migration then never finished).
-    let failedId = 'unknown';
+    //
+    // The write is read, then planned, then applied as one batch: the rows it
+    // touches are read in one query, conflicts and the statements to run are
+    // decided here, and the statements go to the adapter together. Writes are
+    // queued per adapter, so nothing else writes between the read and the
+    // batch. An adapter with executeBatch() runs the batch in one call; that is
+    // what keeps a transaction on one connection when the driver hands each
+    // call to any connection of a pool (tauri-plugin-sql), and it is two round
+    // trips instead of two per document.
+    const failed = { id: 'unknown' };
     try {
-      await serializeWrites(this.adapter, () =>
-        this.adapter.transaction(async () => {
-          for (const writeRow of documentWrites) {
-            failedId = (writeRow.document[this.primaryPath] as string) ?? 'unknown';
-            const result = await this._writeSingleDocument(writeRow, currentTime);
+      await serializeWrites(this.adapter, async () => {
+        const docIds = documentWrites.map((writeRow) => {
+          failed.id = String(writeRow.document[this.primaryPath] ?? 'unknown');
+          return this._documentIdOf(writeRow);
+        });
+        const rows = await this._readRows(docIds);
 
-            if ('error' in result) {
-              errors.push(result.error);
-            } else {
-              successDocs.push(result.document);
-              if (result.event) {
-                events.push(result.event);
-              }
-            }
+        const batch: { docId: string; statement: SQLiteStatement }[] = [];
+        documentWrites.forEach((writeRow, i) => {
+          const docId = docIds[i]!;
+          failed.id = docId;
+          const result = this._planWrite(writeRow, docId, rows, currentTime);
+          if ('error' in result) {
+            errors.push(result.error);
+            return;
           }
-        })
-      );
+          for (const statement of result.statements) batch.push({ docId, statement });
+          successDocs.push(result.document);
+          if (result.event) {
+            events.push(result.event);
+          }
+        });
+
+        await this._applyBatch(batch, failed);
+      });
     } catch (err: any) {
+      // Nothing of a failed write is kept, so nothing of it is reported.
+      successDocs.length = 0;
+      events.length = 0;
       if (this.devMode) {
         console.error(
-          `[SQLite] Write failed for document "${failedId}" in "${this.collectionName}":`,
+          `[SQLite] Write failed for document "${failed.id}" in "${this.collectionName}":`,
           err
         );
       }
@@ -436,7 +457,7 @@ export class RxStorageInstanceSQLite<RxDocType>
         {
           database: this.databaseName,
           collection: this.collectionName,
-          documentId: failedId,
+          documentId: failed.id,
           operation: 'bulkWrite',
           cause: err,
         }
@@ -474,15 +495,9 @@ export class RxStorageInstanceSQLite<RxDocType>
   }
 
   /**
-   * Write a single document and return result or error
+   * The id of the document a write is for, validated.
    */
-  private async _writeSingleDocument(
-    writeRow: BulkWriteRow<RxDocType>,
-    currentTime: number
-  ): Promise<
-    | { document: RxDocumentData<RxDocType>; event: RxStorageChangeEvent<RxDocumentData<RxDocType>> | null }
-    | { error: RxStorageWriteError<RxDocType> }
-  > {
+  private _documentIdOf(writeRow: BulkWriteRow<RxDocType>): string {
     // Get document ID - handle both 'id' and custom primary keys
     let docId = writeRow.document[this.primaryPath] as string;
 
@@ -504,15 +519,72 @@ export class RxStorageInstanceSQLite<RxDocType>
         }
       );
     }
+    return docId;
+  }
 
+  /**
+   * The stored rows of these documents, deleted ones included, by id.
+   * Documents that have no row map to undefined.
+   */
+  private async _readRows(docIds: string[]): Promise<Map<string, DocumentRow | undefined>> {
+    const rows = new Map<string, DocumentRow | undefined>();
+    const unique = [...new Set(docIds)];
+    // Well under SQLite's bound-parameter limit (999 before 3.32).
+    const CHUNK = 500;
+    for (let i = 0; i < unique.length; i += CHUNK) {
+      const chunk = unique.slice(i, i + CHUNK);
+      const found = await this.adapter.query<DocumentRow>(
+        `SELECT * FROM "${this.tableName}" WHERE id IN (${chunk.map(() => '?').join(', ')})`,
+        chunk
+      );
+      for (const row of found) rows.set(row.id, row);
+    }
+    for (const id of unique) if (!rows.has(id)) rows.set(id, undefined);
+    return rows;
+  }
+
+  /**
+   * Run a write's statements atomically: with the adapter's executeBatch() if
+   * it has one, else one by one in a transaction.
+   */
+  private async _applyBatch(
+    batch: { docId: string; statement: SQLiteStatement }[],
+    failed: { id: string }
+  ): Promise<void> {
+    if (batch.length === 0) return;
+    if (this.adapter.executeBatch) {
+      failed.id = batch.length === 1 ? batch[0]!.docId : `${batch[0]!.docId} (and the rest of the write)`;
+      await this.adapter.executeBatch(batch.map((b) => b.statement));
+      return;
+    }
+    await this.adapter.transaction(async () => {
+      for (const { docId, statement } of batch) {
+        failed.id = docId;
+        await this.adapter.exec(statement.sql, statement.params);
+      }
+    });
+  }
+
+  /**
+   * Decide one document write: a conflict, or the statements that write it and
+   * its change event. `rows` holds the stored state of the write's documents,
+   * and is updated here so that a later write of the same document in the same
+   * bulkWrite sees this one.
+   */
+  private _planWrite(
+    writeRow: BulkWriteRow<RxDocType>,
+    docId: string,
+    rows: Map<string, DocumentRow | undefined>,
+    currentTime: number
+  ):
+    | {
+        document: RxDocumentData<RxDocType>;
+        event: RxStorageChangeEvent<RxDocumentData<RxDocType>> | null;
+        statements: SQLiteStatement[];
+      }
+    | { error: RxStorageWriteError<RxDocType> } {
     const previousDoc = writeRow.previous;
-
-    // Check for existing document
-    const existingDocs = await this.adapter.query<DocumentRow>(
-      `SELECT * FROM "${this.tableName}" WHERE id = ?`,
-      [docId]
-    );
-    const existingDoc = existingDocs[0];
+    const existingDoc = rows.get(docId);
 
     // Conflict detection
     if (existingDoc) {
@@ -573,34 +645,31 @@ export class RxStorageInstanceSQLite<RxDocType>
     } as any;
 
     const isDeleted = writeRow.document._deleted ?? false;
+    const data = JSON.stringify(docToWrite);
+    const statements: SQLiteStatement[] = [];
 
     // Insert or update
     if (existingDoc) {
-      await this.adapter.exec(
-        `UPDATE "${this.tableName}"
+      statements.push({
+        sql: `UPDATE "${this.tableName}"
          SET revision = ?, deleted = ?, last_write_time = ?, data = ?
          WHERE id = ?`,
-        [
-          newRev,
-          isDeleted ? 1 : 0,
-          currentTime,
-          JSON.stringify(docToWrite),
-          docId,
-        ]
-      );
+        params: [newRev, isDeleted ? 1 : 0, currentTime, data, docId],
+      });
     } else {
-      await this.adapter.exec(
-        `INSERT INTO "${this.tableName}" (id, revision, deleted, last_write_time, data)
+      statements.push({
+        sql: `INSERT INTO "${this.tableName}" (id, revision, deleted, last_write_time, data)
          VALUES (?, ?, ?, ?, ?)`,
-        [
-          docId,
-          newRev,
-          isDeleted ? 1 : 0,
-          currentTime,
-          JSON.stringify(docToWrite),
-        ]
-      );
+        params: [docId, newRev, isDeleted ? 1 : 0, currentTime, data],
+      });
     }
+    rows.set(docId, {
+      id: docId,
+      revision: newRev,
+      deleted: isDeleted ? 1 : 0,
+      last_write_time: currentTime,
+      data,
+    });
 
     // Build change event, as RxDB's own storages do (categorizeBulkWriteRows
     // in rxdb/rx-storage-helper): an event says what changed for a query
@@ -646,21 +715,22 @@ export class RxStorageInstanceSQLite<RxDocType>
 
     // Handle attachments if schema supports them
     if (this.schema.attachments) {
-      await this._writeAttachments(docId, writeRow, previousDoc);
+      statements.push(...this._planAttachments(docId, writeRow, previousDoc));
     }
 
-    return { document: docToWrite, event };
+    return { document: docToWrite, event, statements };
   }
 
   /**
-   * Write attachments for a document
-   * Handles insert, update, and delete of attachments
+   * The statements that write a document's attachments:
+   * insert, update, and delete.
    */
-  private async _writeAttachments(
+  private _planAttachments(
     docId: string,
     writeRow: BulkWriteRow<RxDocType>,
     previousDoc: RxDocumentData<RxDocType> | undefined
-  ): Promise<void> {
+  ): SQLiteStatement[] {
+    const statements: SQLiteStatement[] = [];
     const newAttachments = (writeRow.document as any)._attachments || {};
     const previousAttachments = previousDoc?._attachments || {};
 
@@ -671,10 +741,10 @@ export class RxStorageInstanceSQLite<RxDocType>
     // Delete removed attachments
     for (const attachmentId of previousAttachmentIds) {
       if (!newAttachmentIds.has(attachmentId)) {
-        await this.adapter.exec(
-          `DELETE FROM "${this.tableName}_attachments" WHERE doc_id = ? AND attachment_id = ?`,
-          [docId, attachmentId]
-        );
+        statements.push({
+          sql: `DELETE FROM "${this.tableName}_attachments" WHERE doc_id = ? AND attachment_id = ?`,
+          params: [docId, attachmentId],
+        });
       }
     }
 
@@ -692,53 +762,54 @@ export class RxStorageInstanceSQLite<RxDocType>
 
         if (previousAttachment) {
           // Update existing attachment
-          await this.adapter.exec(
-            `UPDATE "${this.tableName}_attachments"
+          statements.push({
+            sql: `UPDATE "${this.tableName}_attachments"
              SET digest = ?, length = ?, type = ?, data = ?
              WHERE doc_id = ? AND attachment_id = ?`,
-            [
+            params: [
               attachmentData.digest,
               attachmentData.length,
               attachmentData.type,
               attachmentData.data,
               docId,
               attachmentId,
-            ]
-          );
+            ],
+          });
         } else {
           // Insert new attachment
-          await this.adapter.exec(
-            `INSERT INTO "${this.tableName}_attachments" (doc_id, attachment_id, digest, length, type, data)
+          statements.push({
+            sql: `INSERT INTO "${this.tableName}_attachments" (doc_id, attachment_id, digest, length, type, data)
              VALUES (?, ?, ?, ?, ?, ?)`,
-            [
+            params: [
               docId,
               attachmentId,
               attachmentData.digest,
               attachmentData.length,
               attachmentData.type,
               attachmentData.data,
-            ]
-          );
+            ],
+          });
         }
       } else if (!previousAttachment) {
         // New attachment but only has metadata - this shouldn't normally happen
         // but handle it gracefully by inserting with empty data
         const attachmentMeta = attachment as AttachmentMeta;
-        await this.adapter.exec(
-          `INSERT INTO "${this.tableName}_attachments" (doc_id, attachment_id, digest, length, type, data)
+        statements.push({
+          sql: `INSERT INTO "${this.tableName}_attachments" (doc_id, attachment_id, digest, length, type, data)
            VALUES (?, ?, ?, ?, ?, ?)`,
-          [
+          params: [
             docId,
             attachmentId,
             attachmentMeta.digest,
             attachmentMeta.length,
             attachmentMeta.type,
             '', // Empty data - will need to be fetched separately
-          ]
-        );
+          ],
+        });
       }
       // If it's just metadata and attachment already exists, no need to update
     }
+    return statements;
   }
 
   /**
@@ -1050,27 +1121,31 @@ export class RxStorageInstanceSQLite<RxDocType>
 
     const cutoffTime = now() - minimumDeletedTime;
 
-    // If attachments are enabled, clean them up first
-    if (this.schema.attachments) {
-      // Delete attachments for documents that will be cleaned up
-      await this.adapter.exec(
-        `DELETE FROM "${this.tableName}_attachments"
-         WHERE doc_id IN (
-           SELECT id FROM "${this.tableName}"
-           WHERE deleted = 1 AND last_write_time < ?
-         )`,
+    // Queued with the writes, so a delete cannot land between a write's read
+    // of a row and its update of it.
+    return serializeWrites(this.adapter, async () => {
+      // If attachments are enabled, clean them up first
+      if (this.schema.attachments) {
+        // Delete attachments for documents that will be cleaned up
+        await this.adapter.exec(
+          `DELETE FROM "${this.tableName}_attachments"
+           WHERE doc_id IN (
+             SELECT id FROM "${this.tableName}"
+             WHERE deleted = 1 AND last_write_time < ?
+           )`,
+          [cutoffTime]
+        );
+      }
+
+      const result = await this.adapter.exec(
+        `DELETE FROM "${this.tableName}"
+         WHERE deleted = 1 AND last_write_time < ?`,
         [cutoffTime]
       );
-    }
 
-    const result = await this.adapter.exec(
-      `DELETE FROM "${this.tableName}"
-       WHERE deleted = 1 AND last_write_time < ?`,
-      [cutoffTime]
-    );
-
-    // Return true if there might be more to clean up
-    return result.rowsAffected > 0;
+      // Return true if there might be more to clean up
+      return result.rowsAffected > 0;
+    });
   }
 
   /**
@@ -1121,22 +1196,26 @@ export class RxStorageInstanceSQLite<RxDocType>
       );
     }
 
-    // Drop FTS tables and triggers if they exist
-    if (this.ftsConfig) {
-      const dropStatements = getDropFTSSQL(this.tableName);
-      for (const sql of dropStatements) {
-        try {
-          await this.adapter.exec(sql);
-        } catch {
-          // Ignore errors - tables/triggers might not exist
+    // Queued with the writes: on a shared connection a DROP run while another
+    // collection's write transaction is open would be part of that transaction.
+    await serializeWrites(this.adapter, async () => {
+      // Drop FTS tables and triggers if they exist
+      if (this.ftsConfig) {
+        const dropStatements = getDropFTSSQL(this.tableName);
+        for (const sql of dropStatements) {
+          try {
+            await this.adapter.exec(sql);
+          } catch {
+            // Ignore errors - tables/triggers might not exist
+          }
         }
       }
-    }
 
-    await this.adapter.exec(`DROP TABLE IF EXISTS "${this.tableName}"`);
-    await this.adapter.exec(
-      `DROP TABLE IF EXISTS "${this.tableName}_attachments"`
-    );
+      await this.adapter.exec(`DROP TABLE IF EXISTS "${this.tableName}"`);
+      await this.adapter.exec(
+        `DROP TABLE IF EXISTS "${this.tableName}_attachments"`
+      );
+    });
 
     this._closed = true;
     this.internals.closed = true;

@@ -3,6 +3,15 @@
  *
  * Uses @tauri-apps/plugin-sql for native desktop SQLite access.
  *
+ * CONNECTION POOL: tauri-plugin-sql opens SQLite as an sqlx pool (up to 10
+ * connections by default) and runs each execute/select call on whichever
+ * connection is idle. Separate calls are not on one connection, so a
+ * transaction cannot be made of several calls (BEGIN, the writes, COMMIT):
+ * they spread over the pool. Writes therefore go through executeBatch(), which
+ * sends the whole transaction as one call; sqlx runs a multi-statement string
+ * on one connection, binding `?` parameters across its statements in order.
+ * See issue #1 and tauri-apps/plugins-workspace#886.
+ *
  * LIMITATIONS:
  * - REGEXP function is NOT available (Tauri SQL plugin doesn't support custom functions)
  * - Complex regex patterns will fall back to LIKE which may not match all patterns
@@ -12,6 +21,7 @@
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
+  SQLiteStatement,
   SQLiteStorageOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
@@ -124,6 +134,81 @@ export class TauriSQLiteAdapter extends BaseSQLiteAdapter {
     }
   }
 
+  /**
+   * Run write statements atomically, in one call to the plugin.
+   *
+   * The call is `BEGIN IMMEDIATE; <statements>; COMMIT`, so it runs on one
+   * pooled connection, holds the write lock from its start, and is all or
+   * nothing. Statements must use plain `?` parameters (not `?NNN`/`$NNN`),
+   * which are bound in order across the whole call.
+   *
+   * sqlx stops at the first statement that fails and does not end the
+   * transaction, leaving it open on a connection this side cannot address.
+   * After a failure the adapter therefore rolls back on every pooled
+   * connection (see _rollBackOpenTransactions) before reporting the error.
+   */
+  async executeBatch(statements: SQLiteStatement[]): Promise<void> {
+    this.ensureOpen();
+
+    if (!this._db) {
+      throw new Error('Database not initialized');
+    }
+    if (statements.length === 0) return;
+
+    const sql = [
+      'BEGIN IMMEDIATE',
+      ...statements.map((s) => s.sql.trim().replace(/;+$/, '')),
+      'COMMIT',
+    ].join(';\n');
+    const params = statements.flatMap((s) => s.params);
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        this.debug('Executing batch of', statements.length, 'statements');
+        await this._db.execute(sql, params);
+        return;
+      } catch (err) {
+        await this._rollBackOpenTransactions();
+        // A transaction left open on the connection by an earlier failure:
+        // BEGIN failed before anything ran, and it is rolled back now.
+        if (attempt === 1 && /within a transaction/i.test(String((err as Error)?.message ?? err))) {
+          continue;
+        }
+        this.logError('SQL batch error:', err);
+        throw wrapAdapterError(this.name, 'executeBatch', sql, params, err);
+      }
+    }
+  }
+
+  /**
+   * Roll back a transaction a failed batch left open on a pooled connection.
+   *
+   * A call cannot pick its connection, so ROLLBACK is sent as many times as
+   * the pool has connections. sqlx hands out idle connections in turn, so
+   * consecutive calls reach each of them. This cannot end a transaction that
+   * is still in use: a batch holds its connection for the whole call, so an
+   * idle connection's open transaction is always a leftover. ROLLBACK where no
+   * transaction is open fails harmlessly ("no transaction is active").
+   */
+  private async _rollBackOpenTransactions(): Promise<void> {
+    const connections = this._options?.tauri?.maxConnections ?? 10;
+    for (let i = 0; i < connections; i++) {
+      try {
+        await this._db?.execute('ROLLBACK');
+      } catch {
+        // No transaction open on that connection.
+      }
+    }
+  }
+
+  /**
+   * Run fn between BEGIN and COMMIT.
+   *
+   * Not atomic on a pool of more than one connection: each statement is its
+   * own plugin call and may run on another connection than BEGIN. The storage
+   * writes through executeBatch() instead; this stays for the adapter
+   * interface and for a plugin patched to one connection.
+   */
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
     this.ensureOpen();
 

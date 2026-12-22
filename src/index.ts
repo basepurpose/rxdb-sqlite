@@ -56,6 +56,7 @@ export type {
   SQLiteAdapter,
   SQLiteAdapterFactory,
   SQLiteExecResult,
+  SQLiteStatement,
   // Storage
   SQLiteInternals,
   SQLiteInstanceCreationOptions,

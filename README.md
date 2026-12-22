@@ -28,9 +28,9 @@ This project provides a **free, MIT-licensed** SQLite storage adapter that works
 | Bun | bun:sqlite (native) | Tests pass, needs device verification |
 | Electron | better-sqlite3 | Tests pass, needs device verification |
 | Capacitor (iOS/Android) | @capacitor-community/sqlite | Tests pass, needs device verification |
-| Tauri (Windows/macOS/Linux) | @tauri-apps/plugin-sql | Tests pass, needs device verification |
+| Tauri (Windows/macOS/Linux) | @tauri-apps/plugin-sql | Verified on macOS with a patched plugin ([#1](https://github.com/basepurpose/rxdb-sqlite/issues/1)); stock plugin needs device verification ([Tauri Notes](#tauri-notes)) |
 
-671 tests pass across 28 test suites. Only React Native on Android has been verified on a real device so far. **Community help testing other platforms is welcome** -- please [open an issue](https://github.com/basepurpose/rxdb-sqlite/issues) with your results.
+The full test suite runs in CI on every push and pull request. React Native on Android has been verified on a real device, and Tauri on macOS with a patched plugin. **Community help testing other platforms is welcome** -- please [open an issue](https://github.com/basepurpose/rxdb-sqlite/issues) with your results.
 
 ## Installation
 
@@ -257,6 +257,18 @@ Cross-Origin-Embedder-Policy: require-corp
 ```
 
 The storage falls back to a slower mode if these headers aren't available.
+
+### Tauri Notes
+
+`tauri-plugin-sql` opens SQLite as a connection pool (sqlx's default, up to 10 connections) and runs each `execute`/`select` call on whichever connection is idle. A transaction made of separate calls (`BEGIN`, the writes, `COMMIT`) therefore spreads over several connections: version 0.1.0 of this adapter failed with `database is locked` or `cannot commit - no transaction is active` unless the plugin was patched to one connection ([#1](https://github.com/basepurpose/rxdb-sqlite/issues/1)).
+
+The adapter now sends each write as **one** plugin call, `BEGIN IMMEDIATE; …; COMMIT`, which runs on a single connection and is all or nothing. It works with the stock plugin; the `max_connections(1)` patch is no longer needed (it still works). A write is two calls in all: one read of the documents it touches and one batch.
+
+- **Patched pool size.** If a write fails part way, the adapter rolls back on each pooled connection before reporting the error, assuming the plugin's default of 10. If you patched the pool to another size, set `tauri: { maxConnections: n }`.
+- **Several windows writing one database.** Writes are queued per JavaScript context. Two webviews of one app each have their own queue: each write stays atomic, but a write from one window can land between another window's conflict check and its write. Write to a database from one window.
+- **Logging.** sqlx logs every statement at Debug level. With `tauri-plugin-log`, cap it, e.g. `.level_for("sqlx", log::LevelFilter::Info)`.
+
+A schema migration of 156,000 documents on macOS stayed linear on this adapter: it did not slow down as it went, and its last stretch was its fastest. The same migration slowed down about 526x as it went on WKWebView's IndexedDB. These are the shapes, not rates: the run used 0.1.0 with one call per statement. Thanks to @nabki for the measurements ([#1](https://github.com/basepurpose/rxdb-sqlite/issues/1)).
 
 ### Error Codes
 

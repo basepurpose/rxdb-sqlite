@@ -135,6 +135,15 @@ export interface TauriAdapterOptions {
    * If not provided, uses Tauri's app data directory
    */
   customPath?: string;
+
+  /**
+   * The most connections tauri-plugin-sql's pool opens for this database.
+   * The stock plugin uses sqlx's default, 10. A write that fails part way can
+   * leave its transaction open on one pooled connection; the adapter then rolls
+   * back on up to this many connections. Set it if you patched the plugin's pool.
+   * @default 10
+   */
+  maxConnections?: number;
 }
 
 /**
@@ -288,6 +297,14 @@ export interface SQLiteExecResult {
  * Each platform adapter (Browser, Capacitor, Tauri) implements this interface
  * to provide a consistent API for the storage layer.
  */
+/**
+ * One SQL statement with its parameters.
+ */
+export interface SQLiteStatement {
+  sql: string;
+  params: unknown[];
+}
+
 export interface SQLiteAdapter {
   /**
    * Adapter name for debugging
@@ -327,6 +344,17 @@ export interface SQLiteAdapter {
    * @returns Result of the transaction function
    */
   transaction<T>(fn: () => Promise<T>): Promise<T>;
+
+  /**
+   * Run write statements atomically: all of them, or none.
+   *
+   * Optional. bulkWrite uses it when present and otherwise runs the statements
+   * one by one inside transaction(). An adapter whose driver cannot keep a
+   * transaction's statements on one connection (tauri-plugin-sql runs each call
+   * on any connection of a pool) implements it to send the whole transaction in
+   * one call.
+   */
+  executeBatch?(statements: SQLiteStatement[]): Promise<void>;
 
   /**
    * Check if the database is currently open
