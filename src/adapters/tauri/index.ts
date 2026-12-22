@@ -253,8 +253,18 @@ export class TauriSQLiteAdapter extends BaseSQLiteAdapter {
     this._isOpen = false;
   }
 
+  /**
+   * Close the database and delete its file, with its -wal and -shm files.
+   *
+   * The file is where tauri-plugin-sql opened it: the plugin joins the path
+   * after `sqlite:` onto the app config directory (an absolute path replaces
+   * it). Needs @tauri-apps/plugin-fs, with permission to remove that file.
+   * A file that does not exist is not an error; any other failure is thrown,
+   * since a database that was meant to be erased must not stay silently.
+   */
   async remove(): Promise<void> {
     const dbName = this._databaseName;
+    const customPath = this._options?.tauri?.customPath;
 
     // Close first if open
     await this.close();
@@ -263,27 +273,46 @@ export class TauriSQLiteAdapter extends BaseSQLiteAdapter {
       return;
     }
 
-    // Remove the database file using Tauri's fs API
+    let fs: typeof import('@tauri-apps/plugin-fs');
     try {
-      const { remove } = await import('@tauri-apps/plugin-fs' as string);
-      const { appDataDir } = await import('@tauri-apps/api/path');
-
-      const dataDir = await appDataDir();
-      const dbPath = `${dataDir}${dbName}.db`;
-
-      await remove(dbPath);
-      this.debug('Removed Tauri database file');
-
-      // Also try to remove WAL and SHM files if they exist
-      try {
-        await remove(`${dbPath}-wal`);
-        await remove(`${dbPath}-shm`);
-      } catch {
-        // These files might not exist, that's okay
-      }
+      fs = await import('@tauri-apps/plugin-fs');
     } catch (err) {
-      this.logError('Could not remove database file:', err);
+      throw wrapAdapterError(
+        this.name,
+        'remove',
+        undefined,
+        undefined,
+        new Error(`Removing a Tauri database needs @tauri-apps/plugin-fs: ${(err as Error)?.message ?? err}`)
+      );
     }
+    const { appConfigDir, isAbsolute, join } = await import('@tauri-apps/api/path');
+
+    // Same path as open() gives the plugin.
+    const relative = customPath ? `${customPath}/${dbName}.db` : `${dbName}.db`;
+    const dbPath = (await isAbsolute(relative)) ? relative : await join(await appConfigDir(), relative);
+
+    const isMissing = (err: unknown) =>
+      /os error 2\b|no such file|not found|cannot find/i.test(String((err as Error)?.message ?? err));
+
+    try {
+      await fs.remove(dbPath);
+    } catch (err) {
+      if (!isMissing(err)) {
+        this.logError('Could not remove database file:', err);
+        throw wrapAdapterError(this.name, 'remove', undefined, undefined, err);
+      }
+    }
+    // The WAL and shared-memory files exist only while, or if, WAL was used.
+    for (const suffix of ['-wal', '-shm']) {
+      try {
+        await fs.remove(`${dbPath}${suffix}`);
+      } catch (err) {
+        if (!isMissing(err)) {
+          throw wrapAdapterError(this.name, 'remove', undefined, undefined, err);
+        }
+      }
+    }
+    this.debug('Removed Tauri database file', dbPath);
   }
 }
 

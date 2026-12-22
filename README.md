@@ -266,6 +266,7 @@ The adapter now sends each write as **one** plugin call, `BEGIN IMMEDIATE; …; 
 
 - **Patched pool size.** If a write fails part way, the adapter rolls back on each pooled connection before reporting the error, assuming the plugin's default of 10. If you patched the pool to another size, set `tauri: { maxConnections: n }`.
 - **Several windows writing one database.** Writes are queued per JavaScript context. Two webviews of one app each have their own queue: each write stays atomic, but a write from one window can land between another window's conflict check and its write. Write to a database from one window.
+- **Removing a database** deletes its file with `@tauri-apps/plugin-fs`: install it and allow `fs:allow-remove` for the database's directory (the app config directory unless you set `customPath`). A file that cannot be removed is an error.
 - **Logging.** sqlx logs every statement at Debug level. With `tauri-plugin-log`, cap it, e.g. `.level_for("sqlx", log::LevelFilter::Info)`.
 
 A schema migration of 156,000 documents on macOS stayed linear on this adapter: it did not slow down as it went, and its last stretch was its fastest. The same migration slowed down about 526x as it went on WKWebView's IndexedDB. These are the shapes, not rates: the run used 0.1.0 with one call per statement. Thanks to @nabki for the measurements ([#1](https://github.com/basepurpose/rxdb-sqlite/issues/1)).

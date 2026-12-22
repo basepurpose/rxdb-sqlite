@@ -20,7 +20,7 @@
 import Database from 'better-sqlite3';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 type Conn = InstanceType<typeof Database>;
 
@@ -139,7 +139,10 @@ export default class FakeTauriDatabase {
   ) {}
 
   static async load(path: string) {
-    const file = join(fakePlugin.dir, path.replace(/^sqlite:/, '').replace(/[\\/]/g, '_'));
+    // As the plugin's path_mapper: the path after `sqlite:` is pushed onto the
+    // app config directory (fakePlugin.dir), so an absolute path replaces it.
+    const rest = path.replace(/^sqlite:/, '');
+    const file = isAbsolute(rest) ? rest : join(fakePlugin.dir, rest);
     const pool = new Pool(file, fakePlugin.maxConnections);
     fakePlugin.pools.push(pool);
     return new FakeTauriDatabase(path, pool);

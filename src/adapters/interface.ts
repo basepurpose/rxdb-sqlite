@@ -290,7 +290,7 @@ export type Platform =
  */
 export function wrapAdapterError(
   adapterName: string,
-  operation: 'exec' | 'query' | 'transaction' | 'executeBatch' | 'open' | 'close',
+  operation: 'exec' | 'query' | 'transaction' | 'executeBatch' | 'open' | 'close' | 'remove',
   sql: string | undefined,
   params: unknown[] | undefined,
   error: unknown
