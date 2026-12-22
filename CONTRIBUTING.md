@@ -141,6 +141,19 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 - Ensure CI passes
 - Respond to review feedback
 
+## Releasing
+
+Maintainers release by pushing a version tag; `.github/workflows/publish.yml` does the rest.
+
+1. In a pull request, set `version` in `package.json` and add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md` (with a compare link at the bottom). Merge it once CI passes.
+2. Tag the merged commit on `main` and push the tag:
+   ```bash
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+3. The workflow checks that the tag matches `package.json`, then runs lint, typecheck, build and the tests. It publishes to npm with provenance and creates the GitHub release from the changelog section.
+
+A version with a suffix (`0.3.0-beta.1`) is published under npm's `next` tag and marked as a pre-release. If a run fails after publishing to npm, re-run it: an already-published version is skipped.
+
 ## Getting Help
 
 - Open a [GitHub Issue](https://github.com/basepurpose/rxdb-sqlite/issues) for bugs
