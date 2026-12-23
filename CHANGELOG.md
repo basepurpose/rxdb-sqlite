@@ -13,6 +13,8 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 - **React Native: one call at a time on the connection** ([#4](https://github.com/basepurpose/rxdb-sqlite/pull/4)). Concurrent migrations failed with `database table is locked`.
 - **`bulkWrite` is all or nothing** ([#5](https://github.com/basepurpose/rxdb-sqlite/pull/5)). A row that failed with an SQL error left the rest of the write in place. Writes on a database are now queued, so one collection's rollback can't undo another's rows.
 - **Connections are released once per storage instance**, also on `remove()` ([#6](https://github.com/basepurpose/rxdb-sqlite/pull/6)). After a schema migration the connection stayed open.
+- **React Native: a failed `COMMIT` is rolled back** ([#11](https://github.com/basepurpose/rxdb-sqlite/pull/11)). The transaction stayed open, and later writes ran inside it: they were reported as saved, but were lost when the connection closed.
+- **Creating a collection waits for other collections' writes** ([#11](https://github.com/basepurpose/rxdb-sqlite/pull/11)). Its `CREATE TABLE` could land in another collection's open transaction, and was undone if that write failed (`no such table`).
 
 ### Changed
 

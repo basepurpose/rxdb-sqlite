@@ -235,31 +235,21 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     // when multiple async operations try to start transactions concurrently
     const execute = async (): Promise<T> => {
       this._transactionInProgress = true;
-
-      // Double-check: if expo-sqlite is already in a transaction (shouldn't happen
-      // with proper queue serialization, but check to be safe)
-      try {
-        const alreadyInTransaction = await this._serial((db) => db.isInTransactionAsync());
-        if (alreadyInTransaction) {
-          this.debug('expo-sqlite already in transaction, executing inline');
-          this._transactionInProgress = false;
-          return fn();
-        }
-      } catch {
-        // isInTransactionAsync might not be available in older expo-sqlite versions
-        // Continue with normal transaction handling
-      }
-
       this._transactionDepth++;
       this.debug('Starting transaction, depth:', this._transactionDepth);
 
       try {
+        await this._rollBackLeftoverTransaction();
+
         // BEGIN / COMMIT / ROLLBACK as expo-sqlite's withTransactionAsync
         // does, each through the call queue.
         await this._serial((db) => db.execAsync('BEGIN'));
-        let result: T;
         try {
-          result = await fn();
+          const result = await fn();
+          // Inside the try: a COMMIT that fails can leave the transaction open,
+          // and later writes would then be part of it.
+          await this._serial((db) => db.execAsync('COMMIT'));
+          return result;
         } catch (err) {
           try {
             await this._serial((db) => db.execAsync('ROLLBACK'));
@@ -268,8 +258,6 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
           }
           throw err;
         }
-        await this._serial((db) => db.execAsync('COMMIT'));
-        return result;
       } finally {
         this._transactionDepth--;
         this._transactionInProgress = false;
@@ -322,6 +310,25 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     });
 
     return resultPromise;
+  }
+
+  /**
+   * Transactions are queued, so one that is open before BEGIN is a leftover
+   * whose ROLLBACK failed. Its writes were reported as failed. Running inside
+   * it would report new writes as saved while nothing commits them.
+   */
+  private async _rollBackLeftoverTransaction(): Promise<void> {
+    let open: boolean;
+    try {
+      open = await this._serial((db) => db.isInTransactionAsync());
+    } catch {
+      // Not available in older expo-sqlite versions. BEGIN fails if one is open.
+      return;
+    }
+    if (!open) return;
+
+    logger.warn('[RN] Rolling back a transaction that was left open');
+    await this._serial((db) => db.execAsync('ROLLBACK'));
   }
 
   /**

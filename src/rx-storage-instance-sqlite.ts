@@ -286,8 +286,16 @@ export class RxStorageInstanceSQLite<RxDocType>
 
   /**
    * Initialize the storage instance - create tables and indexes
+   *
+   * Queued with the writes: on a shared connection a CREATE TABLE run while
+   * another collection's write transaction is open would be part of that
+   * transaction, and be undone if it rolls back.
    */
   async initialize(): Promise<void> {
+    await serializeWrites(this.adapter, () => this._createTables());
+  }
+
+  private async _createTables(): Promise<void> {
     logger.debug(`initialize() START for ${this.tableName}`);
 
     // Create main documents table (using versioned table name)
