@@ -28,11 +28,13 @@ import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
+  SQLiteStatement,
   SQLiteStorageOptions,
   SQLiteInternals,
   SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { mergeRows } from '../merge-rows.js';
 import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 import { logger } from '../../logger.js';
 
@@ -53,8 +55,10 @@ interface ExpoSQLite {
 }
 
 /**
- * Default timeout for transaction queue operations (30 seconds)
+ * Bound parameters per statement: 1000 documents. expo-sqlite brings its own
+ * SQLite, which allows 32766.
  */
+const MAX_PARAMS = 5000;
 
 /**
  * React Native adapter using expo-sqlite
@@ -310,6 +314,61 @@ export class ReactNativeSQLiteAdapter extends BaseSQLiteAdapter {
     });
 
     return resultPromise;
+  }
+
+  /**
+   * Run write statements atomically, with as few native calls as possible.
+   *
+   * runAsync is three native calls (prepare, run, finalize), and expo-sqlite
+   * has no call that runs several statements with bound parameters. So rows
+   * written by the same INSERT go into one statement with many VALUES.
+   */
+  async executeBatch(statements: SQLiteStatement[]): Promise<void> {
+    this.ensureOpen();
+    const merged = mergeRows(statements, MAX_PARAMS);
+    if (merged.length === 1 && (await this._runAlone(merged[0]!))) return;
+    await this.transaction(async () => {
+      for (const { sql, params } of merged) {
+        try {
+          await this._serial((db) => db.runAsync(sql, params));
+        } catch (err) {
+          logger.error(`[RN] executeBatch() ERROR:`, err);
+          throw this._batchError(sql, params, err);
+        }
+      }
+    });
+  }
+
+  /** Without the parameters: a merged statement holds up to 1000 documents. */
+  private _batchError(sql: string, params: unknown[], err: unknown): Error {
+    const summary = `${sql.slice(0, 200)}… (${params.length} parameters)`;
+    return wrapAdapterError(this.name, 'executeBatch', summary, undefined, err);
+  }
+
+  /**
+   * Run one statement without BEGIN and COMMIT: SQLite makes a statement on
+   * its own atomic. Returns false, having run nothing, if a transaction is
+   * open, since the statement would then be part of it. The check and the
+   * statement are one turn in the call queue, so no BEGIN gets between them.
+   */
+  private async _runAlone({ sql, params }: SQLiteStatement): Promise<boolean> {
+    try {
+      return await this._serial(async (db) => {
+        let open = true;
+        try {
+          open = await db.isInTransactionAsync();
+        } catch {
+          // Not available in older expo-sqlite versions
+        }
+        if (open) return false;
+        // As one array: a spread of thousands of arguments can overflow the stack
+        await db.runAsync(sql, params);
+        return true;
+      });
+    } catch (err) {
+      logger.error(`[RN] executeBatch() ERROR:`, err);
+      throw this._batchError(sql, params, err);
+    }
   }
 
   /**

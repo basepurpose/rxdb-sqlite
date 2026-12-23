@@ -656,21 +656,18 @@ export class RxStorageInstanceSQLite<RxDocType>
     const data = JSON.stringify(docToWrite);
     const statements: SQLiteStatement[] = [];
 
-    // Insert or update
-    if (existingDoc) {
-      statements.push({
-        sql: `UPDATE "${this.tableName}"
-         SET revision = ?, deleted = ?, last_write_time = ?, data = ?
-         WHERE id = ?`,
-        params: [newRev, isDeleted ? 1 : 0, currentTime, data, docId],
-      });
-    } else {
-      statements.push({
-        sql: `INSERT INTO "${this.tableName}" (id, revision, deleted, last_write_time, data)
-         VALUES (?, ?, ?, ?, ?)`,
-        params: [docId, newRev, isDeleted ? 1 : 0, currentTime, data],
-      });
-    }
+    // Insert or update. The update is an upsert, so that an adapter can write
+    // many rows with one statement (mergeRows) for updates too.
+    const insert = `INSERT INTO "${this.tableName}" (id, revision, deleted, last_write_time, data)
+         VALUES (?, ?, ?, ?, ?)`;
+    statements.push({
+      sql: existingDoc
+        ? `${insert}
+         ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, deleted = excluded.deleted,
+           last_write_time = excluded.last_write_time, data = excluded.data`
+        : insert,
+      params: [docId, newRev, isDeleted ? 1 : 0, currentTime, data],
+    });
     rows.set(docId, {
       id: docId,
       revision: newRev,

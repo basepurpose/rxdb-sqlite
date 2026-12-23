@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomToken } from 'rxdb/plugins/core';
-import { simpleSchema, generateTestDocs, createInsertRow } from './helpers/test-utils.js';
+import { simpleSchema, generateTestDocs, createInsertRow, createUpdateRow } from './helpers/test-utils.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'rxdb-sqlite-rn-'));
 const fake = {
@@ -20,6 +20,8 @@ const fake = {
   failOnce: [] as string[],
   /** A write with this parameter fails. */
   failOnParam: null as string | null,
+  /** Every statement run, except PRAGMA. */
+  log: [] as string[],
   /** Called once, when the next INSERT runs. */
   onInsert: null as (() => void) | null,
 };
@@ -31,6 +33,7 @@ vi.mock('expo-sqlite', () => ({
     return {
       async execAsync(sql: string) {
         await pause();
+        if (!sql.startsWith('PRAGMA')) fake.log.push(sql);
         const i = fake.failOnce.indexOf(sql);
         if (i >= 0) {
           fake.failOnce.splice(i, 1);
@@ -38,8 +41,10 @@ vi.mock('expo-sqlite', () => ({
         }
         db.exec(sql);
       },
-      async runAsync(sql: string, ...params: unknown[]) {
+      async runAsync(sql: string, ...args: unknown[]) {
+        const params = args.flat();
         await pause();
+        fake.log.push(sql);
         if (/^\s*INSERT/i.test(sql)) {
           const onInsert = fake.onInsert;
           fake.onInsert = null;
@@ -95,7 +100,7 @@ function committedIds(databaseName: string, collectionName: string): string[] {
 
 describe('React Native adapter: transactions', () => {
   beforeEach(() => {
-    Object.assign(fake, { failOnce: [], failOnParam: null, onInsert: null });
+    Object.assign(fake, { failOnce: [], failOnParam: null, onInsert: null, log: [] });
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -105,17 +110,25 @@ describe('React Native adapter: transactions', () => {
   ])('%s: the write reports the COMMIT error, and the next write is saved', async (_name, failOnce) => {
     const name = `db-${randomToken(8)}`;
     const instance = await getRxStorageSQLite().createStorageInstance<any>(params(name, 'a'));
-    const [first, second] = generateTestDocs(2);
+    const [stored, first, second] = generateTestDocs(3);
+    await instance.bulkWrite([createInsertRow(stored!)] as any, 'test');
+    const [storedDoc] = await instance.findDocumentsById([stored!.id], false);
 
+    // An insert and an update are two statements, so they need a COMMIT.
     fake.failOnce = [...failOnce];
-    await expect(instance.bulkWrite([createInsertRow(first!)] as any, 'test')).rejects.toThrow(
-      /COMMIT failed/
-    );
+    await expect(
+      instance.bulkWrite(
+        [createInsertRow(first!), createUpdateRow({ ...storedDoc, name: 'lost' } as any, storedDoc as any)] as any,
+        'test'
+      )
+    ).rejects.toThrow(/COMMIT failed/);
 
     const result = await instance.bulkWrite([createInsertRow(second!)] as any, 'test');
     expect(result.error).toEqual([]);
     expect(fake.failOnce).toEqual([]);
-    expect(committedIds(name, 'a')).toEqual([second!.id]);
+    expect(committedIds(name, 'a')).toEqual([stored!.id, second!.id].sort());
+    const [after] = await instance.findDocumentsById([stored!.id], false);
+    expect(after).toEqual(storedDoc);
     await instance.close();
   });
 
@@ -157,5 +170,46 @@ describe('React Native adapter: transactions', () => {
     expect(committedIds(name, 'b')).toEqual([docs[5]!.id]);
     await a.close();
     await b.close();
+  });
+
+  test('a write of many documents is one statement, for inserts and for updates', async () => {
+    const name = `db-${randomToken(8)}`;
+    const instance = await getRxStorageSQLite().createStorageInstance<any>(params(name, 'a'));
+    const docs = generateTestDocs(300);
+    fake.log = [];
+    expect((await instance.bulkWrite(docs.map((d) => createInsertRow(d)) as any, 'test')).error).toEqual([]);
+    expect(fake.log).toHaveLength(1);
+
+    const ids = docs.map((d) => d.id);
+    const stored = await instance.findDocumentsById(ids, false);
+    fake.log = [];
+    const updates = stored.map((d: any) => createUpdateRow({ ...d, name: `new ${d.id}` }, d));
+    expect((await instance.bulkWrite(updates as any, 'test')).error).toEqual([]);
+    expect(fake.log).toHaveLength(1);
+
+    const after = await instance.findDocumentsById(ids, false);
+    expect(after.map((d: any) => d.name).sort()).toEqual(ids.map((id) => `new ${id}`).sort());
+    expect(committedIds(name, 'a')).toEqual([...ids].sort());
+    await instance.close();
+  });
+
+  test('a merged write that fails in SQLite leaves none of its documents', async () => {
+    const name = `db-${randomToken(8)}`;
+    const adapter = new ReactNativeSQLiteAdapter();
+    await adapter.open(name);
+    await adapter.exec('CREATE TABLE "a-0" (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL)');
+    const row = (id: string, data: string | null) => ({
+      sql: 'INSERT INTO "a-0" (id, data) VALUES (?, ?)',
+      params: [id, data],
+    });
+    const error = await adapter
+      .executeBatch([row('1', 'private text'), row('2', 'x'), row('3', null)])
+      .then(() => null, (err: Error) => err);
+    expect(error?.message).toMatch(/NOT NULL.*\(6 parameters\)/s);
+    expect(error?.message).not.toContain('private text');
+    expect(committedIds(name, 'a')).toEqual([]);
+    await adapter.executeBatch([row('1', 'x')]);
+    expect(committedIds(name, 'a')).toEqual(['1']);
+    await adapter.close();
   });
 });
