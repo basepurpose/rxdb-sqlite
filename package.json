@@ -100,9 +100,10 @@
   "scripts": {
     "build": "bun run build:esm && bun run build:cjs && bun run build:types",
     "build:esm": "tsc -p tsconfig.esm.json",
-    "build:cjs": "tsc -p tsconfig.cjs.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json && node scripts/mark-cjs.mjs",
     "build:types": "tsc -p tsconfig.types.json",
     "test": "vitest run",
+    "test:entry-points": "node scripts/check-entry-points.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:browser": "vitest run --config vitest.browser.config.ts",
@@ -115,7 +116,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
     "clean": "rimraf dist",
-    "prepublishOnly": "bun run clean && bun run build && bun run test"
+    "prepublishOnly": "bun run clean && bun run build && bun run test:entry-points && bun run test"
   },
   "peerDependencies": {
     "rxdb": ">=15.0.0",

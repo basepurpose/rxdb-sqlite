@@ -40,5 +40,8 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Load the built entry points
+        run: bun run test:entry-points
+
       - name: Test
         run: bun run test

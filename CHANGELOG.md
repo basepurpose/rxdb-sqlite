@@ -7,6 +7,7 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 ### Fixed
 
 - **Every platform entry point exports `getRxStorageSQLite`** ([#12](https://github.com/basepurpose/rxdb-sqlite/pull/12)), as the README shows. Only `/react-native` did; importing it from `/browser`, `/node`, `/bun`, `/electron`, `/capacitor` or `/tauri` failed.
+- **`require()` works.** Node read the CommonJS build as ES modules, so requiring any entry point failed with `exports is not defined in ES module scope`.
 - **README:** the Quick Start called the main entry point without an adapter, which throws. It now uses a platform entry point.
 
 ## [0.2.0] - 2026-12-22
