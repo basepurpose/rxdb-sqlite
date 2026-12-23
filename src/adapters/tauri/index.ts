@@ -18,13 +18,17 @@
  * - For regex queries, consider using simpler patterns or application-level filtering
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStatement,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // Type for the Tauri SQL plugin
 type TauriDatabase = {
@@ -328,6 +332,27 @@ export function getTauriAdapter(_options?: SQLiteStorageOptions): SQLiteAdapter 
  */
 export function isTauriAdapterSupported(): boolean {
   return typeof (window as any).__TAURI__ !== 'undefined';
+}
+
+/**
+ * Get an RxStorage that uses this adapter. The recommended way to use the
+ * storage in Tauri.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/tauri';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getTauriAdapter, options);
 }
 
 export default getTauriAdapter;

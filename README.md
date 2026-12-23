@@ -54,7 +54,8 @@ npm install @basepurpose/rxdb-sqlite
 
 ```typescript
 import { createRxDatabase } from 'rxdb';
-import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite';
+// Import from your platform's entry point (see Platform-Specific Imports)
+import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/node';
 
 const db = await createRxDatabase({
   name: 'mydb',
@@ -220,12 +221,21 @@ getRxStorageSQLite({
 
 ### `getRxStorageSQLite(options?)`
 
-Creates an RxStorage instance. Platform is auto-detected, or use a platform-specific import.
+Creates an RxStorage instance. Import it from your [platform's entry point](#platform-specific-imports), which picks the adapter. The platform is not auto-detected.
+
+The main entry point exports it too, for use with an adapter you pass yourself; there `adapter` is required:
+
+```typescript
+import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite';
+import { getNodeAdapter } from '@basepurpose/rxdb-sqlite/node';
+
+const storage = getRxStorageSQLite({ adapter: getNodeAdapter });
+```
 
 | Option | Type | Description |
 |--------|------|-------------|
 | `debug` | `boolean` | Enable debug logging (default: `false`) |
-| `adapter` | `SQLiteAdapterFactory` | Custom adapter factory |
+| `adapter` | `SQLiteAdapterFactory` | Adapter factory. Main entry point only, where it is required |
 | `pragma` | `SQLitePragmaSettings` | SQLite PRAGMA settings |
 | `browser` | `BrowserAdapterOptions` | Browser-specific options |
 | `capacitor` | `CapacitorAdapterOptions` | Capacitor-specific options |

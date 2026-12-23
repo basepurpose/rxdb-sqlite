@@ -2,6 +2,13 @@
 
 All notable changes to this package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses [semantic versioning](https://semver.org/) (in 0.x, a minor version can change behavior).
 
+## [0.2.1] - 2026-12-23
+
+### Fixed
+
+- **Every platform entry point exports `getRxStorageSQLite`** ([#12](https://github.com/basepurpose/rxdb-sqlite/pull/12)), as the README shows. Only `/react-native` did; importing it from `/browser`, `/node`, `/bun`, `/electron`, `/capacitor` or `/tauri` failed.
+- **README:** the Quick Start called the main entry point without an adapter, which throws. It now uses a platform entry point.
+
 ## [0.2.0] - 2026-12-22
 
 ### Fixed
@@ -33,5 +40,6 @@ All notable changes to this package. The format follows [Keep a Changelog](https
 
 Initial public release.
 
+[0.2.1]: https://github.com/basepurpose/rxdb-sqlite/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/basepurpose/rxdb-sqlite/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/basepurpose/rxdb-sqlite/releases/tag/v0.1.0

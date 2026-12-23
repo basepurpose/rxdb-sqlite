@@ -7,12 +7,16 @@
  * Note: This adapter only works in Bun runtime.
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // Type for Bun's SQLite Database
 type BunDatabase = {
@@ -232,6 +236,27 @@ export function getBunAdapter(_options?: SQLiteStorageOptions): SQLiteAdapter {
  */
 export function isBunAdapterSupported(): boolean {
   return typeof (globalThis as any).Bun !== 'undefined';
+}
+
+/**
+ * Get an RxStorage that uses this adapter. The recommended way to use the
+ * storage in Bun.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/bun';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getBunAdapter, options);
 }
 
 export default getBunAdapter;

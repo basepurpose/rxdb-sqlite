@@ -7,12 +7,16 @@
  * Also works with Bun since better-sqlite3 is compatible.
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // Type for better-sqlite3 Database
 type BetterSqlite3Database = {
@@ -240,6 +244,27 @@ export function getNodeAdapter(_options?: SQLiteStorageOptions): SQLiteAdapter {
  */
 export function isNodeAdapterSupported(): boolean {
   return typeof process !== 'undefined' && process.versions?.node != null;
+}
+
+/**
+ * Get an RxStorage that uses this adapter. The recommended way to use the
+ * storage in Node.js.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/node';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getNodeAdapter, options);
 }
 
 export default getNodeAdapter;

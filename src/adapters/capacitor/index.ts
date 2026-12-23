@@ -9,12 +9,16 @@
  * - For regex queries, consider using simpler patterns or application-level filtering
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // Types for @capacitor-community/sqlite
 type CapacitorSQLitePlugin = any;
@@ -260,6 +264,27 @@ export async function isCapacitorAdapterSupported(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Get an RxStorage that uses this adapter. The recommended way to use the
+ * storage in Capacitor.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/capacitor';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getCapacitorAdapter, options);
 }
 
 export default getCapacitorAdapter;

@@ -15,22 +15,25 @@
  *
  * Usage (Main Process):
  * ```typescript
- * import { getElectronAdapter } from '@basepurpose/rxdb-sqlite/adapters/electron';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/electron';
  *
- * const adapter = getElectronAdapter();
- * const storage = getRxStorageSQLite({ adapter });
+ * const storage = getRxStorageSQLite();
  * ```
  *
  * Note: This adapter is designed for use in Electron's main process.
  * For renderer process usage, consider using the browser adapter with sql.js.
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // Type definitions for better-sqlite3
 interface BetterSqlite3Statement {
@@ -292,6 +295,27 @@ export function isElectronAdapterSupported(): boolean {
     typeof process !== 'undefined' &&
     typeof (process as any).versions?.electron !== 'undefined'
   );
+}
+
+/**
+ * Get an RxStorage that uses this adapter. The recommended way to use the
+ * storage in Electron's main process.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/electron';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getElectronAdapter, options);
 }
 
 export default getElectronAdapter;

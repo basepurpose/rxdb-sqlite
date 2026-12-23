@@ -5,12 +5,16 @@
  * Falls back to in-memory storage if OPFS is not available.
  */
 
+import type { RxStorage } from 'rxdb';
 import type {
   SQLiteAdapter,
   SQLiteExecResult,
   SQLiteStorageOptions,
+  SQLiteInternals,
+  SQLiteInstanceCreationOptions,
 } from '../../types/index.js';
 import { BaseSQLiteAdapter, PlatformDetection, wrapAdapterError } from '../interface.js';
+import { RxStorageSQLite } from '../../rx-storage-sqlite.js';
 
 // The actual SQLite instance type
 type Sqlite3 = any;
@@ -275,6 +279,27 @@ export function isBrowserAdapterSupported(): boolean {
  */
 export function isOPFSAvailable(): boolean {
   return PlatformDetection.hasOPFS();
+}
+
+/**
+ * Get an RxStorage that uses this adapter. The recommended way to use the
+ * storage in the browser.
+ *
+ * @example
+ * ```typescript
+ * import { createRxDatabase } from 'rxdb';
+ * import { getRxStorageSQLite } from '@basepurpose/rxdb-sqlite/browser';
+ *
+ * const db = await createRxDatabase({
+ *   name: 'mydb',
+ *   storage: getRxStorageSQLite(),
+ * });
+ * ```
+ */
+export function getRxStorageSQLite(
+  options: Omit<SQLiteStorageOptions, 'adapter'> = {}
+): RxStorage<SQLiteInternals, SQLiteInstanceCreationOptions> {
+  return new RxStorageSQLite(getBrowserAdapter, options);
 }
 
 export default getBrowserAdapter;
